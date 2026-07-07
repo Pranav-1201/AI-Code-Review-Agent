@@ -67,3 +67,5 @@ frontend/dist/
 # ==========================================================
 .cache/
 models/
+# Claude Code workspace (worktrees, launch config)
+.claude/
