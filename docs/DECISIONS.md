@@ -1064,3 +1064,44 @@ held a key readable by anyone who loads the page (`api.ts`, and the old
 published images because that deploy did not work. Pranav accepted D36 on
 those terms on 2026-09-11 rather than keep the UI off the public host. Real
 per-user auth remains roadmap item G.
+
+## D37 — The product becomes Repograde, a shareable repository report card
+
+**Date:** 2026-11-14 · **Decided by:** Pranav, on a product audit and plan
+written that day (Claude Fable 5.2 session `9a0b5231`). No code changed.
+The public plan is `docs/ROADMAP_2026-11.docx`.
+
+**Decision.**
+
+- **Direction.** The 15-page dashboard becomes a report card: a permanent link
+  per scan, a README badge, GitHub sign-in for history, and a public page that
+  publishes the tool's measured accuracy.
+- **Name.** Repograde. "AI" leaves the name and the tagline, because every
+  finding is deterministic (constraint 18 already says so).
+- **Themes.** Dark is Ink Black, Stone Grey, Electric Cobalt. Light is Midnight
+  Navy, Ivory, Electric Coral. The toggle uses an ink-bleed transition adapted
+  from `codemure-official/ink-bleed-theme-changer` (MIT). That adds GSAP and
+  html2canvas as runtime dependencies, loaded on the first toggle; Pranav asked
+  for the animation, which is the constraint 7 sign-off.
+- **Licence.** MIT.
+- **Hosting.** Still free only: the existing Oracle A1 machine, fresh install.
+- **Order.** Phases keep their numbers and run 1, 2, 3, 5, 6, 4, 7, 8, so the
+  redesign lands before accounts and the sign-in screens are built once.
+
+**Why.** Pranav's words: the app is "clearly an AI made application" and
+should be "something a real person would make". The audit found the
+engineering sound and the product missing: nothing could be linked or shared,
+and a real scan of pallets/click reported 64 of 120 findings from one
+false-positive class.
+
+**Accepted cost.** Coral as the light accent sits close to the red that means
+a critical finding, and it fails as text on ivory (2.46:1). So coral is a fill
+carrying navy text only, and severity is shown by a glyph and a word, never by
+colour alone.
+
+**Not decided yet.** A custom domain or a free hostname; analytics; the type
+pairing; one fixed colour for the wordmark and badge.
+
+**Still to record when built.** Retiring the shared API key reverses D36, and
+removing the settings endpoints removes a documented feature. Each needs its
+own entry at the time.

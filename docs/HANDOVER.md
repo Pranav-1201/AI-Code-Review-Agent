@@ -8,6 +8,24 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `655d7eab` · **Branch at handover:** `main`, clean and level with
 `origin/main`.
 
+**2026-11-14 — a product audit and a new 8-phase plan exist (Claude Fable 5.2
+session `9a0b5231`). No code changed.** The public version is
+`docs/ROADMAP_2026-11.docx`: direction, phases, design and hosting. The full
+plan, with the stable item IDs and the weaknesses someone could abuse, is a
+Word file kept outside this public repository:
+`C:\Users\Dell\Desktop\ETPROJECT Plan\ETPROJECT_Elite_Plan_2026-11-14.docx`.
+It supersedes "finish Phase M" as the next step: several items in it must
+land before any public deploy. Read it before starting work, then come back
+here for the traps in section 4. Pranav's decisions are recorded as D37: the
+product becomes **Repograde**, phases run **1, 2, 3, 5, 6, 4, 7, 8**, the
+licence is MIT, and the host is the Oracle A1 machine with a fresh install.
+Nothing has been built; Phase 1 (CI and hygiene) is next. Baseline measured
+that session: pytest
+**536 passed / 7 skipped**, vitest **182 passed / 21 files**, `tsc -b` exit 0
+over 122 first-party files, build clean, and **`npm run lint` fails with 40
+errors** (lint is not in CI). Nothing below this paragraph was re-verified
+except where the plan says so.
+
 **PHASE M CODE IS MERGED AND PUBLISHED; the live deploy is in progress.**
 `main` = `origin/main` = **`8e7c614`** ("Merge Phase M: serve the API key at
 runtime and publish arm64 images"). **CI GREEN on the merge commit on both
