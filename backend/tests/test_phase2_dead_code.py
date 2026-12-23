@@ -136,6 +136,37 @@ def test_hostile_source_does_not_multiply_the_work(code):
     assert time.perf_counter() - start < 5
 
 
+def _dead_in(sources):
+    found = DeadCodeDetector().detect_repository_dead_functions(sources)
+    return sorted(d["name"] if isinstance(d, dict) else d for v in found.values() for d in v)
+
+
+@pytest.mark.parametrize("sources, dead", [
+    # Alembic calls both by name; the file is known by its revision markers.
+    ({"m/v1.py": "revision = 'a'\ndown_revision = None\ndef upgrade(): pass\ndef downgrade(): pass\ndef other(): pass\n"}, ["other"]),
+    ({"app/ver.py": "def upgrade(): pass\n"}, ["upgrade"]),
+    # Django and task queues find these through a string.
+    ({"s.py": "TEMPLATES = ['shop.context.branding']\n", "shop/context.py": "def branding(r): pass\ndef other(r): pass\n"}, ["other"]),
+    ({"r.py": "launch('export_posts')\n", "tasks.py": "def export_posts(): pass\n"}, []),
+    ({"s.py": "BACKENDS = ['auth.Profile']\n",
+      "auth.py": "class Basic:\n    def get_user(self): pass\nclass Profile(Basic):\n    def authenticate(self): pass\nclass Other:\n    def lost(self): pass\n"}, ["lost"]),
+    # A sentence that contains the word is not a reference to it.
+    ({"a.py": "print('please branding this')\ndef branding(): pass\n"}, ["branding"]),
+    ({"a.py": "def branding():\n    'branding'\n"}, ["branding"]),
+    # Registered by a decorator, or as a class, that comes from elsewhere.
+    ({"a.py": "from django.core.checks import register\n@register()\ndef check(x): pass\n"}, []),
+    ({"a.py": "from functools import lru_cache\n@lru_cache()\ndef lost(x): pass\n"}, ["lost"]),
+    ({"a.py": "from django.urls import register_converter\nclass Q:\n    def to_url(self, v): pass\nregister_converter(Q, 'q')\n"}, []),
+    ({"a.py": "class Q:\n    def lost(self, v): pass\nprint(isinstance(1, Q))\n"}, ["lost"]),
+    # Looked up in the module's own namespace, by a name built at run time.
+    ({"a.py": "def _old(): pass\\ndef __getattr__(n):\\n    return globals()[f'_{n}']\\n"}, []),
+    # The notebook display protocol.
+    ({"a.py": "class Q:\n    def _repr_html_(self): pass\n"}, []),
+])
+def test_functions_a_framework_calls_are_alive(sources, dead):
+    assert _dead_in(sources) == dead
+
+
 def test_a_compatibility_import_is_not_unused():
     unused = DeadCodeDetector().analyze(SHIM, file_path="compat.py")["unused_imports"]
     assert [str(u).split(".")[-1] for u in unused] == ["json"]

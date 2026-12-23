@@ -33,7 +33,7 @@ CACHE_DIR = str(cache_dir() / "incremental")
 # Bump when a detector changes what it reports. A re-scan reuses the stored
 # result of every unchanged file, so without this a fixed false positive would
 # stay in the report until someone happened to edit that file.
-ANALYZER_VERSION = "p2.7"
+ANALYZER_VERSION = "p2.8"
 
 
 def _repo(repo_path: str):

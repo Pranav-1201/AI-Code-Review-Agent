@@ -194,11 +194,20 @@ def test_unpickling_is_found_however_it_is_imported(code):
     assert _types("from json import loads\nloads(b)\n") == []
 
 
+def test_a_local_function_named_run_is_not_a_subprocess_call():
+    code = ("from flask import request\ndef run(x): pass\n"
+            "def view():\n    run(request.args['c'])\n")
+    assert _types(code) == []
+
+
 def test_yaml_load_means_pyyaml():
     assert _types("from ruamel.yaml import YAML\nyaml = YAML()\nyaml.load(open('f'))\n") == []
     for code in ("import yaml\nyaml.load(open('f'))\n",
                  "from ruamel import yaml\nyaml.load(open('f'))\n",
-                 "from ruamel.yaml import YAML\nyaml = YAML(typ='unsafe')\nyaml.load(open('f'))\n"):
+                 "from ruamel.yaml import YAML\nyaml = YAML(typ='unsafe')\nyaml.load(open('f'))\n",
+                 # One function's safe object says nothing about another's module.
+                 "import yaml\ndef a():\n    yaml = YAML()\ndef b():\n    yaml.load(open('f'))\n",
+                 "yaml = make()\nyaml = YAML()\nyaml.load(open('f'))\n"):
         assert _types(code) == ["Unsafe Deserialization"], code
 
 
@@ -206,9 +215,12 @@ def test_yaml_load_means_pyyaml():
     "subprocess.run(request.args['c'])",
     "subprocess.run(args=request.args['c'])",
     "subprocess.check_output(request.args['c'])",
+    "run(request.args['c'])",
+    "shell_out(request.args['c'])",
 ])
 def test_untrusted_input_without_a_shell_is_still_critical(call):
-    code = ("import subprocess\nfrom flask import request\n"
+    code = ("import subprocess\nfrom subprocess import run, check_output as shell_out\n"
+            "from flask import request\n"
             f"def view():\n    {call}\n")
     found = detect_security_issues(code, file_path="app.py")
     assert [i["severity"] for i in found if i["type"] == "Command Injection"] == ["Critical"]

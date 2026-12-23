@@ -23,6 +23,7 @@
 # ==========================================================
 
 import ast
+import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -555,6 +556,55 @@ def _decorator_is_entrypoint(decorators: List[str]) -> bool:
     return False
 
 
+# Bare decorators that leave the function to be called by its own name. Any
+# other one that comes from outside the repository (`@register()`) may keep it.
+_PLAIN_DECORATORS = _WRAPPING_DECORATORS | {
+    "property", "staticmethod", "classmethod", "dataclass"}
+
+# Calls that take a class without ever using its methods.
+_CLASS_CHECKS = {"isinstance", "issubclass", "super", "cast", "TypeVar", "type"}
+
+_DOTTED_NAME_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+_NOTEBOOK_PROTOCOL_RE = re.compile(r"_repr_\w+_|_ipython_display_")
+
+
+def _handed_over(tree: ast.AST) -> "tuple[_Set[str], _Set[str], bool]":
+    """What this module gives to code that will call it by other means.
+
+    Returns (function names, class names, whole module). Frameworks are told
+    what to call through strings (`"shop.context.branding"` in settings, a task
+    name in a queue) and by being passed a class. Only a string that is
+    entirely a name counts, so prose does not, and neither do docstrings.
+    """
+    functions: _Set[str] = set()
+    classes: _Set[str] = set()
+    whole_module = False
+    docstrings: _Set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr):
+            docstrings.add(id(node.value))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstrings and _DOTTED_NAME_RE.fullmatch(node.value):
+                functions.add(node.value.rpartition(".")[2])
+                if "." in node.value:
+                    classes.add(node.value.rpartition(".")[2])
+        elif isinstance(node, ast.Call):
+            called = _dotted_name(node.func).rpartition(".")[2]
+            whole_module |= called == "globals"
+            if called not in _CLASS_CHECKS:
+                classes |= {a.id for a in node.args if isinstance(a, ast.Name)}
+    return functions, classes, whole_module
+
+
+def _is_alembic_migration(tree: ast.AST) -> bool:
+    """Alembic runs upgrade() and downgrade() in files carrying these names."""
+    assigned = {t.id for node in getattr(tree, "body", [])
+                if isinstance(node, (ast.Assign, ast.AnnAssign))
+                for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                if isinstance(t, ast.Name)}
+    return {"revision", "down_revision"} <= assigned
+
+
 # Bases that never call a method on your behalf.
 _INERT_BASES = {"object", "Generic"}
 
@@ -662,6 +712,8 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     # (tree, module) for the import-time pass
     module_trees: List[tuple] = []
     aliases_by_module: Dict[str, Dict[str, str]] = {}
+    # classes some other code is given, and so may call any method of
+    handed_classes: _Set[str] = set()
     # class simple name -> base simple names, for every class in the sources
     bases_by_name: Dict[str, _Set[str]] = defaultdict(set)
 
@@ -711,6 +763,15 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
                     visit(child, class_ctx, dynamic_ctx)
 
         visit(tree, None, False)
+        functions, classes, whole_module = _handed_over(tree)
+        name_references |= functions
+        handed_classes |= classes
+        if whole_module:
+            name_references.update(module_funcs[module])
+        if _is_alembic_migration(tree):
+            for name in ("upgrade", "downgrade"):
+                if name in module_funcs[module]:
+                    nodes[module_funcs[module][name]].is_entrypoint = True
         module_trees.append((tree, module))
         aliases_by_module[module] = _import_aliases(tree)
 
@@ -722,6 +783,18 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     # measured case. This must run AFTER the whole Pass 1 loop: a base
     # defined in a file parsed later is still local, not external. The base can
     # be any number of levels up.
+    # The same holds for a class that is handed over, with all it inherits, for
+    # a function given to an outside decorator, and for the names Jupyter calls.
+    for _cls in list(handed_classes & set(bases_by_name)):
+        handed_classes |= _ancestors(_cls, bases_by_name)[0]
+    for _node in nodes.values():
+        if (_NOTEBOOK_PROTOCOL_RE.fullmatch(_node.name)
+                or (_node.class_name or "").split(".")[-1] in handed_classes
+                or any("." not in d and d and d not in _PLAIN_DECORATORS
+                       and d not in name_index and d not in bases_by_name
+                       for d in _node.decorators)):
+            _node.is_entrypoint = True
+
     local_ancestors: Dict[str, _Set[str]] = {}
     for _node in nodes.values():
         if _node.class_name is None:

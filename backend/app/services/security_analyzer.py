@@ -221,7 +221,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
         # which on real repositories was every command-injection finding.
         self._module_aliases: dict[str, str] = {}   # local name -> module
         self._name_bindings: dict[str, str] = {}    # local name -> "module.attr"
-        self._yaml_is_safe_object = False           # `yaml = YAML()`
+        self._yaml_is_safe_object = False           # every `yaml` here is YAML()
 
         # PHASE G / S3: names bound exactly once to a list literal, so that
         # `cmd = ["git", "status"]` followed by `subprocess.run(cmd)` can be
@@ -291,12 +291,18 @@ class SecurityAnalyzer(ast.NodeVisitor):
                         local = alias.asname or alias.name
                         self._name_bindings[local] = f"{node.module}.{alias.name}"
 
-            elif (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
-                    and any(isinstance(t, ast.Name) and t.id == "yaml" for t in node.targets)):
-                made_by = getattr(node.value.func, "id", getattr(node.value.func, "attr", ""))
-                self._yaml_is_safe_object = made_by == "YAML" and not any(
-                    isinstance(n, ast.Constant) and n.value == "unsafe"
-                    for n in ast.walk(node.value))
+        # Module-wide, so it holds only if nothing else in the file is `yaml`.
+        assigned = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                    and any(isinstance(t, ast.Name) and t.id == "yaml" for t in node.targets)]
+        self._yaml_is_safe_object = (
+            bool(assigned) and "yaml" not in self._module_aliases
+            and "yaml" not in self._name_bindings
+            and all(isinstance(v, ast.Call)
+                    and getattr(v.func, "id", getattr(v.func, "attr", "")) == "YAML"
+                    and not v.args
+                    and all(k.arg == "typ" and isinstance(k.value, ast.Constant)
+                            and k.value.value in ("rt", "safe") for k in v.keywords)
+                    for v in assigned))
 
     def bind_list_literals(self, tree: ast.AST) -> None:
         """Record names bound exactly ONCE to a list literal (PHASE G / S3).
@@ -577,6 +583,8 @@ class SecurityAnalyzer(ast.NodeVisitor):
             if _argv_program_is_safe(argv):
                 if shell_true:
                     return 'Medium', 'list argv with shell=True — shell flag is redundant and risky'
+                # `**options` alone is not reported: with a fixed program it is
+                # nearly always cwd or env, and would bury the real findings.
                 if shell is not None and shell_undecided and not all(
                         isinstance(element, ast.Constant) for element in argv.elts):
                     return 'Low', 'list argv, but a variable decides whether a shell runs it'
