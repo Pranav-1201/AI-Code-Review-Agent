@@ -6,7 +6,7 @@ Run BY HAND, on a developer machine, when the brand changes:
     python scripts/generate-brand-assets.py
 
 The outputs are committed as binaries. Pillow is deliberately NOT in
-requirements.txt, requirements-ml.lock, frontend/Dockerfile, or any CI job:
+requirements.txt, requirements.lock, frontend/Dockerfile, or any CI job:
 nothing in the build imports this script, and a tool that only ever runs on a
 developer's machine must not become something the build depends on. That
 mistake has cost this project twice already — httpx in Phase E and a nearly

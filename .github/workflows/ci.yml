@@ -96,7 +96,7 @@ jobs:
 
       - name: Run test suite
         # No env is set on purpose. Every optional integration is OFF by
-        # default (ENABLE_ANTHROPIC, ENABLE_CODEBERT), API_KEY is unset so the
+        # default (ENABLE_ANTHROPIC), API_KEY is unset so the
         # auth tests exercise the open-API path, and CELERY_BROKER_URL is unset
         # so Celery runs eagerly in-process — no Redis service needed.
         #

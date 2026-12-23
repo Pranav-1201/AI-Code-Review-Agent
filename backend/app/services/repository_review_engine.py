@@ -10,7 +10,6 @@ from typing import Dict, List, NamedTuple, Tuple
 
 from backend.app.services.repo_analyzer import analyze_repository
 from backend.app.services.llm_service import analyze_code
-from backend.app.services.report_generator import generate_review_report
 from backend.app.analysis.heuristic_refactor_engine import HeuristicRefactorEngine
 from backend.app.analysis.dependency_analyzer import analyze_dependencies
 from backend.app.analysis.dependency_graph import build_dependency_graph
@@ -450,15 +449,6 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     doc_coverage = file_data.get("documentation_coverage", 0)
     undocumented_count = file_data.get("undocumented_functions", 0)
 
-    report = generate_review_report(
-        file_name=file_name,
-        analysis_result=analysis_result,
-        refactor_result=refactor_result,
-        complexity_metrics=complexity_metrics,
-        smell_metrics=smells,
-        undocumented_count=undocumented_count
-    )
-
     final_output = {
         "file_path": file_path,
         "file_name": file_name,
@@ -469,7 +459,6 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
         "lines": lines,
         "issues": formatted_issues,
         "security_risks": merged_security,
-        "report": report,
         "refactor_summary": refactor_result.get("explanation", ""),
         "refactor_suggestion": refactor_result.get("improved_code", ""),
         "patch": refactor_result.get("patch", None),

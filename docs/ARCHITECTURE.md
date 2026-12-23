@@ -39,7 +39,6 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │
 ├── backend/app/
 │   ├── api_guard.py       THE HTTP trust boundary, all of it, one file
-│   ├── config.py          settings
 │   ├── disk_guard.py      clone size ceilings + LRU eviction
 │   ├── observability.py   structured logging, Sentry
 │   │
@@ -55,7 +54,6 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │   │   ├── duplicate_detector.py    near-duplicate blocks
 │   │   ├── cohesion_analyzer.py     file size and cohesion flags
 │   │   ├── architecture_analyzer.py layering checks
-│   │   ├── code_smell_detector.py
 │   │   ├── framework_detector.py    import-signature fingerprinting
 │   │   ├── heuristic_refactor_engine.py   AST transforms, NO LLM
 │   │   ├── patch_generator.py
@@ -67,12 +65,10 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │       ├── repository_review_engine.py  assembles the final report
 │       ├── quality_scorer.py        scores and health
 │       ├── explanation_engine.py    prose; deterministic or LLM
-│       ├── llm_service.py           Anthropic client, gated
+│       ├── llm_service.py           one file's issues, score and suggestions
 │       ├── scan_manager.py          scan lifecycle + progress
 │       ├── cache_manager.py         per-file analysis cache
 │       ├── incremental.py           prior store, re-scan diffing
-│       ├── github_service.py        repo metadata
-│       ├── report_generator.py      export
 │       ├── celery_app.py            queue config (reads env at IMPORT time)
 │       └── tasks.py                 the Celery task
 │

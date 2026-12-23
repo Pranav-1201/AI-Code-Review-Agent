@@ -13,8 +13,6 @@
 # Policy: any finding fails. If one has no fix, or does not apply here, accept
 # it by ID below (`--ignore-vuln` for pip-audit) with the reason beside it and
 # an entry in docs/DECISIONS.md. Never lower the level to get past one.
-#
-# requirements-ml.lock is not audited. No image and no CI job installs it.
 
 name: Audit
 

@@ -635,11 +635,9 @@ def feedback_precision():
 
 if __name__ == "__main__":
 
-    if len(sys.argv) > 1:
-        repo_path = sys.argv[1]
-    else:
-        repo_path = "rag/data"
+    if len(sys.argv) != 2:
+        sys.exit("usage: python main.py <path to a checked-out repository>")
 
-    result = run_pipeline(repo_path)
-
-    print(result)
+    report = run_pipeline(sys.argv[1])
+    report.pop("_files_data", None)
+    print(json.dumps(report, default=str))

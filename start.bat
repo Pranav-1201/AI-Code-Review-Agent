@@ -88,7 +88,7 @@ start "ETP Frontend (port 8080)" cmd /k "cd /d "%~dp0frontend" && npm run dev"
 REM ---- wait for BOTH services to actually answer -----------------
 REM  Gating only on the frontend is a race: Vite serves the page in
 REM  about a second, while the backend has to import the whole
-REM  analysis stack (torch included). On a COLD start the backend
+REM  analysis stack. On a COLD start the backend
 REM  loses that race, so the browser opens onto a working page whose
 REM  every API call fails with "Failed to fetch" - which reads to the
 REM  user as "the app is broken" rather than "still starting".

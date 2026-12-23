@@ -19,10 +19,10 @@ Run all four before calling any change complete.
 venv/Scripts/python.exe -m pytest backend/tests -q
 ```
 
-**Expected:** `326 passed` (baseline as of 2026-08-19, commit `06de9fc`), 3
-deprecation warnings from `test_retrieval.py`, roughly 23 seconds.
+**Expected:** `326 passed` (baseline as of 2026-08-19, commit `06de9fc`),
+roughly 23 seconds.
 
-The warnings are SWIG-related and pre-existing. A *rising* count is fine and
+A *rising* count is fine and
 expected as work lands — a *falling* count means tests were deleted or are being
 skipped, which needs an explanation.
 

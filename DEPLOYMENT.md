@@ -24,9 +24,7 @@ docker compose up --build
 ```
 
 That builds one image (used by both `api` and `worker`) and starts `redis`, `api`,
-and `worker`. Phase E moved the ML stack (torch/transformers/faiss) out of this
-image into `requirements-ml.lock`, which the Dockerfile does not install, so the
-base lock is 174 packages and the multi-GB CPU-torch wheel is gone. Code-only
+and `worker`. The lock is 45 packages with no machine-learning stack. Code-only
 rebuilds are fast — dependencies are a cached layer.
 
 This is the **development** stack. For a real deployment, see
@@ -398,9 +396,8 @@ metadata) and internal hosts out of reach even if the allowlist is widened.
 
 ### Dependency pinning
 
-`requirements.lock` is a **pip-compile resolution** of `requirements.txt` — 76
-pinned packages including transitives, with the `--extra-index-url` for the CPU
-torch wheel baked in so the file is self-contained. CI and the Docker image both
+`requirements.lock` is a **pip-compile resolution** of `requirements.txt` — 45
+pinned packages including transitives. CI and the Docker image both
 install from it (`pip install -r requirements.lock`) so a transitive release
 cannot silently change what ships between two builds of the same commit.
 `requirements.txt` remains the loose human-edited declaration of intent.
@@ -410,10 +407,8 @@ virtualenv captured 131 packages including `chromadb`, `langchain`, `langgraph`,
 `kubernetes` and `onnxruntime` — none declared, none imported — which would have
 been baked into the production image. Regeneration command is in the lock header.
 
-Two known gaps, both tracked for Phase E (image slimming): `pandas` and
-`python-multipart` are declared in `requirements.txt` but imported nowhere, and
-`torch` (~2 GB even as the CPU wheel) is pulled in for `llm_service.py` alone
-despite the LLM path being gated off by default.
+`backend/tests/test_dependency_weight.py` fails when a declared package is not
+imported by shipped code, or an imported one is not declared.
 
 ## Evidence already gathered (in-repo, no Docker)
 
@@ -566,21 +561,8 @@ sent anywhere. To turn it on, set the DSN and optionally `SENTRY_ENVIRONMENT`
 `SENTRY_TRACES_SAMPLE_RATE` defaults to `0.0`; raise it only if you want
 performance tracing and accept the cost.
 
-### Optional ML stack
+### No machine-learning stack
 
-The production image does **not** install `torch`, `transformers`,
-`sentence-transformers`, or `faiss-cpu`. No shipped configuration could reach
-that code: no FAISS index is built into the image, so retrieval takes its
-fallback path, and `ENABLE_CODEBERT` defaults to `false`. Removing them took
-the base lock from 282 pinned packages to 163 and dropped the multi-gigabyte
-CPU-torch wheel.
-
-A deployment that genuinely wants CodeBERT scoring or FAISS retrieval needs
-both locks, and an index built into the image:
-
-```
-pip install -r requirements.lock -r requirements-ml.lock
-```
-
-Without the extra installed, the retrieval and CodeBERT paths degrade quietly
-and log at warning level. They do not fail the scan.
+Nothing in this service loads a model. The unused retrieval and CodeBERT paths
+and their optional lockfile were removed in Phase 3, after they were measured
+holding about 440 MB of memory for output that no report contained.
