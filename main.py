@@ -197,7 +197,8 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
     paths = list_source_files(repo_path)
     max_files = api_guard.max_scan_files()
     files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files,
-                               file_paths=paths[:max_files])
+                               file_paths=paths[:max_files],
+                               partial=len(paths) > max_files)
 
     scan_deadline.check()
     logger.info("read %d files, %d over the limit", len(files),

@@ -260,6 +260,22 @@ def test_files_over_the_limit_are_not_read_and_are_counted(monkeypatch, tmp_path
     assert (len(read), report["files_over_limit"]) == (3, 2)
 
 
+def test_a_partial_scan_calls_no_function_unused(monkeypatch, tmp_path):
+    """Its only caller may be in a file that was left out."""
+    (tmp_path / "a.py").write_text(
+        "from b import _b\n\ndef _a():\n    return 1\n\nprint(_b())\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text(
+        "from a import _a\n\ndef _b():\n    return 2\n\nprint(_a())\n", encoding="utf-8")
+
+    def unused():
+        files = main.run_pipeline(str(tmp_path))["_files_data"]
+        return [f["dead_code"]["unused_functions"] for f in files]
+
+    assert unused() == [[], []]
+    monkeypatch.setenv("MAX_SCAN_FILES", "1")
+    assert unused() == [[]]
+
+
 def test_one_scan_does_not_take_every_core(monkeypatch):
     monkeypatch.delenv("ANALYSIS_MAX_WORKERS", raising=False)
     monkeypatch.setattr("os.cpu_count", lambda: 20)

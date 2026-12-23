@@ -712,7 +712,8 @@ class RepoAnalyzer:
     def analyze_repository(self, repo_path: str,
                            since_sha: str = None,
                            prior_files: List[Dict] = None,
-                           file_paths: List[Path] = None) -> List[Dict]:
+                           file_paths: List[Path] = None,
+                           partial: bool = False) -> List[Dict]:
 
         repo_path = Path(repo_path)
         if file_paths is None:
@@ -772,10 +773,15 @@ class RepoAnalyzer:
         # Interprocedural dead-function detection (retires the file-level
         # name-bag). Keyed by file_path so each file gets exactly its own dead
         # functions, with dynamic-dispatch and entrypoint awareness.
+        #
+        # Not on part of a repository: the only caller of a function may be in
+        # a file that was left out.
         code_files = [f for f in files_data if f.get("is_code", True)]
-        sources = {f["file_path"]: f.get("content", "") for f in code_files}
-        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
-            sources, public_api=is_installable_package(repo_path))
+        dead_by_path = {}
+        if not partial:
+            sources = {f["file_path"]: f.get("content", "") for f in code_files}
+            dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
+                sources, public_api=is_installable_package(repo_path))
 
         for file in code_files:
             file["dead_code"]["unused_functions"] = dead_by_path.get(file["file_path"], [])
@@ -786,9 +792,12 @@ class RepoAnalyzer:
 
 def analyze_repository(repo_path: str, since_sha: str = None,
                        prior_files: List[Dict] = None,
-                       file_paths: List[Path] = None):
-    """Analyse a checkout: `file_paths` only, or every source file in it."""
+                       file_paths: List[Path] = None, partial: bool = False):
+    """Analyse a checkout: `file_paths` only, or every source file in it.
+
+    `partial` says that `file_paths` leaves some of them out.
+    """
     analyzer = RepoAnalyzer()
     return analyzer.analyze_repository(repo_path, since_sha=since_sha,
                                        prior_files=prior_files,
-                                       file_paths=file_paths)
+                                       file_paths=file_paths, partial=partial)
