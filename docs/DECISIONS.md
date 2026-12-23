@@ -1105,3 +1105,30 @@ pairing; one fixed colour for the wordmark and badge.
 **Still to record when built.** Retiring the shared API key reverses D36, and
 removing the settings endpoints removes a documented feature. Each needs its
 own entry at the time.
+
+## D38 — Audits block, coverage informs, and runtime files leave the source tree
+
+**Date:** 2026-12-23 · **Decided by:** Pranav set the Phase 1 scope and works
+alone from here on; the choices below were made while building it (Claude
+Opus 5.6 session `8e63d526`).
+
+**Decision.**
+
+- **Any advisory fails the Audit workflow**, development packages included,
+  because the build runs them. One is accepted only by ID, in the workflow,
+  with its reason recorded here. None is accepted today.
+- **Audit is its own workflow.** It needs a weekly schedule, and putting that
+  on `ci.yml` would boot the deploy stack every week to check two text files.
+- **`requirements-ml.lock` is not audited.** It has open advisories, but no
+  image and no CI job installs it. Audit it before anything does.
+- **Coverage has no threshold.** One set at today's number would reward tests
+  written to raise the number.
+- **Four frontend majors moved together** (Vite 6, Vitest 4, React Router 7,
+  jsdom 28), since the remaining advisories had no fix inside the old ranges.
+- **`DATA_DIR` holds databases and settings; caches do not go there.** The
+  per-file cache never evicts, so it would fill the volume. `SCAN_DB_PATH`
+  still wins for the scan store, so existing deployments keep working.
+- **The container runs as uid 10001** and cannot write to `/app`.
+
+**Accepted cost.** A volume created by an older image needs one `chown`, given
+in `DEPLOYMENT.md`. Local history does not follow the move by itself.

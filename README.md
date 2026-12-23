@@ -392,4 +392,6 @@ This project demonstrates:
 
 # License
 
-This project is intended for **educational and research purposes**.
+MIT. See [LICENSE](LICENSE).
+
+To report a security problem, see [SECURITY.md](SECURITY.md).
