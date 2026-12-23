@@ -355,7 +355,7 @@ and copy the backup directory off the host from time to time.
 | `ALLOWED_ORIGINS` | ✅ | — | Comma-separated CORS origins. Default: localhost dev ports. Never `*`. |
 | `ALLOWED_GIT_HOSTS` | ✅ | — | Comma-separated cloneable hosts. Setting it **replaces** the defaults (github/gitlab/bitbucket). |
 | `RATE_LIMIT_PER_MINUTE` | ✅ | — | Per client, per route. Default 60. |
-| `SCANS_PER_DAY` | ✅ | — | New scans per client in 24 hours. Default 50, `0` = no limit. Kept in the scan store, shared by every replica, deleted after a day. |
+| `SCANS_PER_DAY` | ✅ | — | New scans per client in 24 hours. Default 50, `0` = no limit. Kept in the scan store, shared by every replica. The client addresses behind it are deleted by the first scan or restart after a day. |
 | `MAX_ACTIVE_SCANS` | ✅ | — | Unfinished scans per client. Default 3. |
 | `MAX_QUEUED_SCANS` | ✅ | — | Scans that may wait, from everyone. Default 20. Beyond it the answer is 503. |
 | `SCAN_TIMEOUT_SECONDS` | ✅ | ✅ | Time one scan may run. Default 600. **Give both the same value**: the API sets the worker's hard limit from it, 60 seconds later. The page gives up after 12 minutes. |

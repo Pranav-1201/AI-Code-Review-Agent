@@ -1200,9 +1200,12 @@ the Phase 3 scope.
 - **Limits are kept in the scan store**, not in the rate limiter: 50 new scans a
   day and 3 unfinished ones per client, 20 waiting in total. The rate limiter's
   window forgets a day's count, and a restart would clear it. Client addresses
-  are deleted after 24 hours. Per-user limits wait for accounts.
+  are stored as they are, and deleted by the first scan or restart after 24
+  hours; a backup made before that has them. Per-user limits wait for accounts.
 - **A scan has 10 minutes.** Loops check the clock, the pool that parses files is
   killed on time, and Celery ends the task 60 seconds later whatever it does.
+- **A repository over the file limit gets a partial report that says so**, with no
+  unused functions in it: the only caller may be in a file that was left out.
 - **A scan whose worker was killed expires**, or every later request for that
   repository would join it.
 
@@ -1226,9 +1229,10 @@ the Phase 3 scope.
   with the same content, even one from another repository.
 
 **Known and left for Phase 5.** A repository with thousands of near-identical
-files still has a large report: typer's is 2,550 kB, mostly 3,526 pairs of
-duplicates stored both as a list and per file. The page needs a summary there,
-not a smaller encoding.
+files still has a large report. fastapi's is 8,399 kB (417 kB with the gzip that
+Caddy applies), mostly 20,292 pairs of duplicates stored both as a list and per
+file; django's is 3,920 kB. The page needs a summary there, not a smaller
+encoding.
 
 ## D43 — A report names its commit, and the commit must belong to the repository
 

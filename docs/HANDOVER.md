@@ -16,17 +16,23 @@ path of a scan.
   only sends a message). Scans wait in a
   queue, run one at a time, and the page shows the place in the queue.
 - click's report is 196 kB (it was 4,046). Code is loaded one file at a time.
-- Memory after ten scans of ten different repositories was 130 MB, and never
-  above 133 after any of them; the most sampled during a scan, with its
-  processes, was 241 MB. **Provisional ceiling: 200 MB resident after ten scans.** Pranav
-  has not confirmed that number.
+- Memory after ten scans of ten small repositories was 130 MB. With django
+  (cut at 2,000 files), fastapi and click in turn it was 494 MB, and 669 MB was
+  the most sampled during a scan with its processes. That is memory Python
+  keeps, not a leak: live objects stayed flat over five django runs.
+  **Provisional ceiling: 600 MB resident after ten scans.** Pranav has not
+  confirmed that number.
+- django takes 70 s the first time and fastapi 46 s. Checked once with the real
+  page and backend in a hidden browser: queue, report, code of two files.
+- **Finished scans are now deleted**: 10 are kept per repository, 200 in total.
+  Anyone who copies an old `scan_states.db` over should keep a second copy.
 - A failed scan says why in one sentence. `/settings` and the machine-learning
   code are gone. Every report names its commit.
 - Linux only, so first run in CI: the billiard pool with its time limit, the
   symlink test, and the `request_body` limit in the Caddyfile.
 - In a test that posts a scan, call `scan_queue.wait_idle()` before asserting.
 
-Measured this session: pytest **718 passed / 8 skipped**, vitest **200 passed / 23 files**, lint 0, `tsc` exit 0,
+Measured this session: pytest **720 passed / 8 skipped**, vitest **200 passed / 23 files**, lint 0, `tsc` exit 0,
 build clean, Playwright **26 passed**, both benchmark gates pass with no
 threshold lowered.
 
