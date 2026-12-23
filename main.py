@@ -15,7 +15,8 @@ import hashlib
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from typing import Literal
+from datetime import datetime, timezone
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -161,6 +162,9 @@ app.add_middleware(
 class RepoRequest(BaseModel):
     repo_path: str
     explanation_depth: Literal["junior", "senior"] = "senior"
+    # A full commit SHA. Short ones and branch names are refused, because they
+    # can mean something else tomorrow.
+    commit: Optional[str] = Field(default=None, pattern=r"^[0-9a-fA-F]{40}$")
 
 
 class FeedbackRequest(BaseModel):
@@ -282,13 +286,15 @@ def _usable_cached_clone(repo_dir: str) -> bool:
     return probe.returncode == 0
 
 
-def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior"):
+def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior",
+                      commit: str = None):
 
     with observability.scan_context(scan_id), scan_deadline.time_limit():
-        _run_scan_pipeline(scan_id, repo_url, explanation_depth)
+        _run_scan_pipeline(scan_id, repo_url, explanation_depth, commit)
 
 
-def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
+def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
+                       commit: str = None):
 
     os.makedirs(CLONE_CACHE, exist_ok=True)
     repo_dir = os.path.join(CLONE_CACHE, hashlib.md5(repo_url.encode("utf-8")).hexdigest())
@@ -340,6 +346,14 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             # behind and make the clone fail with exit 128.
             disk_guard.clone_with_limit(repo_url, repo_dir, timeout=300)
 
+        if commit:
+            # Named, because the clone holds one branch and the commit may be
+            # on another.
+            run_git(repo_dir, "-c", "http.postBuffer=524288000",
+                    "fetch", "origin", commit, timeout=180)
+            run_git(repo_dir, "reset", "--hard", "FETCH_HEAD", timeout=60)
+        disk_guard.enforce_limit(repo_dir)
+
         update_scan(scan_id, "analyzing", 15,
                     stage="cloning", stage_detail="Repository ready")
 
@@ -356,6 +370,9 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
         # Persist this scan's HEAD + per-file results for the next incremental run.
         new_sha = incremental.head_sha(repo_dir)
         incremental.save_prior(repo_url, new_sha, files_data)
+
+        result["commit_sha"] = new_sha
+        result["scanned_at"] = datetime.now(timezone.utc).isoformat()
 
         complete_scan(scan_id, result)
 
@@ -425,15 +442,16 @@ def start_scan(payload: RepoRequest, request: Request):
     except api_guard.RepoUrlError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
+    commit = payload.commit.lower() if payload.commit else None
     try:
         scan_id, created = admit_scan(
-            repo_url, payload.explanation_depth,
+            repo_url, payload.explanation_depth, commit,
             client=api_guard.client_identity(request),
             daily_limit=api_guard.scans_per_day(),
             max_queued=api_guard.max_queued_scans(),
         )
         if created:
-            scan_queue.submit(scan_id, repo_url, payload.explanation_depth)
+            scan_queue.submit(scan_id, repo_url, payload.explanation_depth, commit)
     except DailyLimitReached as e:
         raise HTTPException(
             status_code=429,

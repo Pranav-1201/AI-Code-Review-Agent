@@ -21,7 +21,7 @@ interface ScanContextType {
   scanHistory: ScanHistoryItem[];
   isScanning: boolean;
   setIsScanning: (v: boolean) => void;
-  triggerScan: (repoUrl: string) => Promise<void>;
+  triggerScan: (repoUrl: string, commit?: string) => Promise<void>;
   loadDemo: () => void;
   refreshHistory: () => Promise<void>;
   scanError: string | null;
@@ -66,7 +66,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     refreshHistory();
   }, []);
 
-  const triggerScan = async (repoUrl: string) => {
+  const triggerScan = async (repoUrl: string, commit?: string) => {
 
     setIsScanning(true);
     setScanError(null);
@@ -76,7 +76,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
       const { scanId, result: rawData } = await startAndStreamScan(repoUrl, (status) => {
         setScanStatus(status);
-      });
+      }, commit);
 
       const normalized: WireReport = Array.isArray(rawData)
         ? { file_reports: rawData }

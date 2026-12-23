@@ -390,7 +390,13 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
 
     # The clone can finish inside one poll interval, so the cap is enforced
     # once more against the finished tree.
-    final = dir_size_bytes(dest)
-    if final > limit_bytes:
+    enforce_limit(dest, limit_mb)
+
+
+def enforce_limit(dest, max_mb=None):
+    """Delete `dest` and raise when it is over the cap. A fetch can grow it."""
+    limit_mb = max_mb if max_mb is not None else max_repo_mb()
+    size_mb = dir_size_bytes(dest) / (1024 * 1024)
+    if size_mb > limit_mb:
         force_rmtree(dest)
-        raise RepoTooLargeError(final / (1024 * 1024), limit_mb)
+        raise RepoTooLargeError(size_mb, limit_mb)

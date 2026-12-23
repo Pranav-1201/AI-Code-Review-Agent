@@ -87,7 +87,7 @@ def no_clone(monkeypatch):
 
     calls = []
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         calls.append({"scan_id": scan_id, "repo_url": repo_url,
                       "depth": explanation_depth})
 

@@ -176,6 +176,9 @@ export interface ScanReport {
 
   timestamp: string;
 
+  /** The commit that was analysed. Absent from older scans and the demo. */
+  commitSha?: string;
+
   summary: {
     files: number;
     files_with_issues: number;

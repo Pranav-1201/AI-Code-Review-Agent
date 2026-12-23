@@ -4,14 +4,15 @@
  * the half that gives it beforehand.
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import RepositoryScanner from "./RepositoryScanner";
 import { SUPPORTED_LANGUAGES } from "@/lib/languages";
 
+const triggerScan = vi.hoisted(() => vi.fn());
 vi.mock("@/context/ScanContext", () => ({
   useScan: () => ({
-    triggerScan: vi.fn(),
+    triggerScan,
     loadDemo: vi.fn(),
     isScanning: false,
     scanError: null,
@@ -42,5 +43,27 @@ describe("RepositoryScanner — stating the analysis boundary", () => {
     expect(
       screen.getByText(/other languages are skipped/i)
     ).toBeInTheDocument();
+  });
+});
+
+describe("RepositoryScanner: scanning one commit", () => {
+  const fill = (commit: string) => {
+    renderScanner();
+    fireEvent.change(screen.getByPlaceholderText(/github.com/), {
+      target: { value: "https://github.com/a/b" },
+    });
+    fireEvent.change(screen.getByLabelText(/Commit/), { target: { value: commit } });
+    return screen.getByRole("button", { name: "Scan" });
+  };
+
+  it("sends a full SHA with the scan", () => {
+    fireEvent.click(fill("a1".repeat(20)));
+    expect(triggerScan).toHaveBeenCalledWith("https://github.com/a/b", "a1".repeat(20));
+  });
+
+  it("does not start with a short SHA, and says why", () => {
+    expect(fill("a1b2c3d")).toBeDisabled();
+    expect(screen.getByText(/all 40 characters/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Commit/)).toHaveAttribute("aria-invalid", "true");
   });
 });

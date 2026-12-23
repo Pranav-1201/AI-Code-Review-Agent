@@ -10,6 +10,8 @@ import { SUPPORTED_LANGUAGES } from "@/lib/languages";
 
 export default function RepositoryScanner() {
   const [repoUrl, setRepoUrl] = useState("");
+  const [commit, setCommit] = useState("");
+  const commitOk = commit === "" || /^[0-9a-f]{40}$/i.test(commit);
   const { triggerScan, loadDemo, isScanning, scanError, scanStatus } = useScan();
   const [elapsedTime, setElapsedTime] = useState(0);
   const navigate = useNavigate();
@@ -32,10 +34,10 @@ export default function RepositoryScanner() {
   }, [isScanning]);
 
   const handleScan = async () => {
-    if (!repoUrl) return;
+    if (!repoUrl || !commitOk) return;
 
     try {
-      await triggerScan(repoUrl);
+      await triggerScan(repoUrl, commit);
       navigate("/results");
     } catch {
       // Error handled by context
@@ -88,10 +90,31 @@ export default function RepositoryScanner() {
               onKeyDown={(e) => e.key === "Enter" && handleScan()}
               disabled={isScanning}
             />
-            <Button onClick={handleScan} disabled={isScanning || !repoUrl} className="gap-2 min-w-[140px]">
+            <Button onClick={handleScan} disabled={isScanning || !repoUrl || !commitOk} className="gap-2 min-w-[140px]">
               {isScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               {isScanning ? "Scanning..." : "Scan"}
             </Button>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="commit" className="text-xs text-muted-foreground">
+              Commit (optional, the latest one if empty)
+            </label>
+            <Input
+              id="commit"
+              placeholder="Full 40-character SHA"
+              value={commit}
+              onChange={(e) => setCommit(e.target.value.trim())}
+              className="bg-background border-border font-mono text-sm"
+              disabled={isScanning}
+              aria-invalid={!commitOk}
+              aria-describedby={commitOk ? undefined : "commit-error"}
+            />
+            {!commitOk && (
+              <p id="commit-error" className="text-xs text-destructive">
+                Enter all 40 characters of the commit SHA.
+              </p>
+            )}
           </div>
 
           {/* F10: state the boundary before the clone, not after it. A user

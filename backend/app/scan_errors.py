@@ -55,6 +55,8 @@ def classify(exc: BaseException) -> ScanError:
 
 def _classify_git(stderr: str) -> ScanError:
     said = stderr.lower()
+    if "not our ref" in said:
+        return ScanError("commit_not_found", "This repository has no such commit.")
     if ("could not read username" in said or "authentication failed" in said
             or "not found" in said or "access denied" in said):
         return ScanError("repo_not_found", NOT_FOUND)

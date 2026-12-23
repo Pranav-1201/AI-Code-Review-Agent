@@ -72,14 +72,14 @@ async function extractErrorMessage(response: Response): Promise<string> {
 }
 
 // Start Scan
-export async function startScan(repoUrl: string): Promise<string> {
+export async function startScan(repoUrl: string, commit?: string): Promise<string> {
   let response: Response;
 
   try {
     response = await fetch(`${API_BASE}/scan`, {
       method: "POST",
       headers: apiHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ repo_path: repoUrl }),
+      body: JSON.stringify({ repo_path: repoUrl, commit: commit || undefined }),
     });
   } catch (networkErr) {
     // Server not reachable at all
@@ -259,9 +259,10 @@ function streamScanResult(
 // Start Scan AND stream progress to completion (SSE, with polling fallback).
 export async function startAndStreamScan(
   repoPath: string,
-  onProgress?: (status: WireScanStatus) => void
+  onProgress?: (status: WireScanStatus) => void,
+  commit?: string
 ) {
-  const scanId = await startScan(repoPath);
+  const scanId = await startScan(repoPath, commit);
   return { scanId, result: await streamScanResult(scanId, onProgress) };
 }
 

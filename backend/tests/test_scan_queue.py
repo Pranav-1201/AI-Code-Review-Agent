@@ -33,7 +33,7 @@ def service(monkeypatch):
     api_guard.reset_rate_limiter()
     release, ran, running, most = threading.Event(), [], [], []
 
-    def scan(scan_id, repo_url, explanation_depth="senior"):
+    def scan(scan_id, repo_url, explanation_depth="senior", commit=None):
         running.append(scan_id)
         most.append(len(running))
         sm.update_scan(scan_id, "analyzing", 40)
@@ -186,7 +186,7 @@ def test_recovery_leaves_the_brokers_waiting_scans(monkeypatch):
 
 def test_a_lost_scan_is_not_joined_for_ever(monkeypatch):
     _fresh_db(monkeypatch)
-    args = dict(depth="senior", client="c", daily_limit=0, max_queued=5)
+    args = dict(depth="senior", commit=None, client="c", daily_limit=0, max_queued=5)
     lost, _ = sm.admit_scan("a", **args)
     sm._get_connection().execute("UPDATE scan_states SET created_at = '2020-01-01T00:00:00+00:00'")
     sm._get_connection().commit()

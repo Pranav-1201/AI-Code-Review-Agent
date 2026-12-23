@@ -162,6 +162,9 @@ export interface WireSummary {
 }
 
 export interface WireReport {
+  /** Both absent from scans stored before they were recorded. */
+  commit_sha?: string | null;
+  scanned_at?: string;
   error?: string;
   repository_summary?: WireSummary;
   summary?: WireSummary;

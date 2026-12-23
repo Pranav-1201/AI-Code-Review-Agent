@@ -25,6 +25,7 @@ export default function ExportReport() {
     const lines = [
       `AI Code Review Report — ${currentReport.repoName}`,
       `Repository: ${currentReport.repoUrl}`,
+      ...(currentReport.commitSha ? [`Commit: ${currentReport.commitSha}`] : []),
       `Date: ${new Date(currentReport.timestamp).toLocaleString()}`,
       `Health Score: ${currentReport.summary.healthScore}/100`,
       `Files Analyzed: ${currentReport.summary.files}`,

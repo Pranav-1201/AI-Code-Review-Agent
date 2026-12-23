@@ -130,7 +130,8 @@ export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: strin
     id: scanId ?? `scan-${Date.now()}`,
     repoUrl,
     repoName,
-    timestamp: new Date().toISOString(),
+    timestamp: data.scanned_at ?? new Date().toISOString(),
+    commitSha: data.commit_sha ?? undefined,
     summary: {
       files: summary.files_analyzed || summary.files || mappedFiles.length,
       files_with_issues: summary.files_with_issues || mappedFiles.filter((f) => f.issues.length > 0).length,

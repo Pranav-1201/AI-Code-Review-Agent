@@ -141,7 +141,8 @@ def _get_connection() -> sqlite3.Connection:
 
         # Migrations: add what an older database lacks. A duplicate-column
         # error means it is there already. Additive and idempotent.
-        for column in ("created_at TEXT", "summary TEXT", "depth TEXT"):
+        for column in ("created_at TEXT", "summary TEXT", "depth TEXT",
+                       "commit_sha TEXT"):
             with contextlib.suppress(sqlite3.OperationalError):
                 _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
 
@@ -172,7 +173,7 @@ def _get_connection() -> sqlite3.Connection:
 # ----------------------------------------------------------
 
 @_locked
-def admit_scan(repo_url: str, depth: str, client: str,
+def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
                daily_limit: int, max_queued: int) -> tuple:
     """Record a new scan, or join the same one if it has not finished.
 
@@ -197,10 +198,10 @@ def admit_scan(repo_url: str, depth: str, client: str,
         same = db.execute(
             """
             SELECT scan_id FROM scan_states
-            WHERE repo = ? AND depth = ? AND status NOT IN ('complete', 'error')
+            WHERE repo = ? AND depth = ? AND commit_sha IS ? AND status NOT IN ('complete', 'error')
             LIMIT 1
             """,
-            (repo_url, depth),
+            (repo_url, depth, commit),
         ).fetchone()
         if same:
             return same["scan_id"], False
@@ -220,7 +221,7 @@ def admit_scan(repo_url: str, depth: str, client: str,
 
         db.execute("INSERT INTO scan_requests (client, requested_at) VALUES (?, ?)",
                    (client, now))
-        return create_scan(repo_url, depth), True
+        return create_scan(repo_url, depth, commit), True
     finally:
         # Ends the transaction on every path. create_scan has already
         # committed on success; a refusal keeps only the expired-row cleanup.
@@ -228,8 +229,12 @@ def admit_scan(repo_url: str, depth: str, client: str,
 
 
 @_locked
-def create_scan(repo_url: str, depth: str = "senior") -> str:
-    """Record a waiting scan and return its scan_id."""
+def create_scan(repo_url: str, depth: str = "senior", commit: Optional[str] = None) -> str:
+    """Record a waiting scan and return its scan_id.
+
+    `commit` is the one asked for, or None for the default branch. The commit
+    that was scanned is in the report.
+    """
 
     scan_id = str(uuid.uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
@@ -239,11 +244,11 @@ def create_scan(repo_url: str, depth: str = "senior") -> str:
         """
         INSERT INTO scan_states
             (scan_id, status, progress, stage, stage_detail,
-             files_processed, total_files, repo, result, created_at, depth)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             files_processed, total_files, repo, result, created_at, depth, commit_sha)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (scan_id, "queued", 0, "queued", "Waiting to start...",
-         0, 0, repo_url, None, created_at, depth)
+         0, 0, repo_url, None, created_at, depth, commit)
     )
     db.commit()
 

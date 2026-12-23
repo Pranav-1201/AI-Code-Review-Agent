@@ -90,7 +90,7 @@ def test_scan_threads_explanation_depth(client):
 
     captured = {}
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         captured["scan_id"] = scan_id
         captured["repo_url"] = repo_url
         captured["depth"] = explanation_depth
@@ -114,7 +114,7 @@ def test_scan_explanation_depth_defaults_to_senior(client):
     c, main = client
     captured = {}
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         captured["depth"] = explanation_depth
 
     original = main.run_scan_pipeline

@@ -29,14 +29,15 @@ class QueueUnavailable(RuntimeError):
     """The broker did not accept the scan."""
 
 
-def submit(scan_id: str, repo_url: str, explanation_depth: str) -> None:
+def submit(scan_id: str, repo_url: str, explanation_depth: str, commit: str = None) -> None:
     """Queue a scan that is already recorded in the scan store."""
+    job = (scan_id, repo_url, explanation_depth, commit)
     if celery_app.conf.task_always_eager:
         _ensure_thread()
-        _jobs.put((scan_id, repo_url, explanation_depth))
+        _jobs.put(job)
         return
     try:
-        run_scan_task.delay(scan_id, repo_url, explanation_depth)
+        run_scan_task.delay(*job)
     except Exception as exc:
         logger.exception("the broker refused scan %s", scan_id)
         scan_manager.complete_scan(scan_id, ScanError(
