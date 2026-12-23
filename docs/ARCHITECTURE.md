@@ -22,11 +22,11 @@ on, only paraphrases findings that already exist. It never detects anything.
 | Layer | Technology |
 |---|---|
 | API | FastAPI + uvicorn (`main.py`) |
-| Queue | Celery — **eager in-process unless `CELERY_BROKER_URL` is set** |
+| Queue | Celery when `CELERY_BROKER_URL` is set, otherwise one background thread. One scan at a time |
 | Store | SQLite with WAL (`backend/database/`) |
 | Analysis | Pure Python stdlib `ast`; iterative Tarjan SCC for call graphs |
 | LLM | Anthropic, gated behind `ENABLE_ANTHROPIC` + a key, paraphrase-only |
-| Frontend | React 18 + TypeScript, Vite 5.4.21, Tailwind, shadcn/ui, Recharts |
+| Frontend | React 18 + TypeScript, Vite 6, Tailwind, shadcn/ui, Recharts |
 | Edge | Caddy, single origin, auto-TLS |
 | Images | Docker Compose, sha-tagged images on GHCR |
 
@@ -39,8 +39,10 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │
 ├── backend/app/
 │   ├── api_guard.py       THE HTTP trust boundary, all of it, one file
-│   ├── config.py          settings
-│   ├── disk_guard.py      clone size ceilings + LRU eviction
+│   ├── disk_guard.py      size watch on clone, fetch and checkout + LRU eviction
+│   ├── git_client.py      how git is run against repositories nobody trusts
+│   ├── scan_errors.py     every failure as a code and a sentence
+│   ├── scan_deadline.py   the time limit of one scan
 │   ├── observability.py   structured logging, Sentry
 │   │
 │   ├── analysis/          PURE — no I/O, no network, no DB
@@ -55,7 +57,6 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │   │   ├── duplicate_detector.py    near-duplicate blocks
 │   │   ├── cohesion_analyzer.py     file size and cohesion flags
 │   │   ├── architecture_analyzer.py layering checks
-│   │   ├── code_smell_detector.py
 │   │   ├── framework_detector.py    import-signature fingerprinting
 │   │   ├── heuristic_refactor_engine.py   AST transforms, NO LLM
 │   │   ├── patch_generator.py
@@ -67,12 +68,11 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │       ├── repository_review_engine.py  assembles the final report
 │       ├── quality_scorer.py        scores and health
 │       ├── explanation_engine.py    prose; deterministic or LLM
-│       ├── llm_service.py           Anthropic client, gated
-│       ├── scan_manager.py          scan lifecycle + progress
+│       ├── llm_service.py           one file's issues, score and suggestions
+│       ├── scan_manager.py          scan store: admission, progress, reports, retention
 │       ├── cache_manager.py         per-file analysis cache
 │       ├── incremental.py           prior store, re-scan diffing
-│       ├── github_service.py        repo metadata
-│       ├── report_generator.py      export
+│       ├── scan_queue.py            hands a scan to Celery or the local thread
 │       ├── celery_app.py            queue config (reads env at IMPORT time)
 │       └── tasks.py                 the Celery task
 │
@@ -81,7 +81,7 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
     ├── lib/routes.ts      single route table — imports NOTHING
     ├── lib/api.ts         every backend call goes through here
     ├── components/        DashboardLayout, AppSidebar, ui/ (shadcn)
-    └── pages/             18 pages, lazily loaded
+    └── pages/             17 pages, lazily loaded
 ```
 
 **The `analysis/` vs `services/` split is the load-bearing boundary.**
@@ -94,11 +94,12 @@ the I/O. A new detector belongs in one of them, not straddling both.
 
 1. Browser `POST /scan` with a repo URL
 2. `api_guard` rate-limits, then validates the URL (this is the trust boundary)
-3. A scan row is created; the job is dispatched (eagerly, unless a broker exists)
+3. `scan_manager` applies the limits and records the scan; `scan_queue` queues it
 4. The repo is cloned into a persistent per-repo cache, or refreshed if cached
 5. `analyze_repository` parses every file; a re-scan only re-parses changed files
 6. Graphs are built; `RepositoryReviewEngine` assembles the report
-7. The result is written to SQLite; the browser polls or streams progress
+7. The report goes to SQLite, each file's code in a row of its own; the browser
+   streams or polls progress and loads code one file at a time
 
 See `docs/FLOW.md` for the annotated call path with stage percentages.
 
@@ -111,8 +112,10 @@ See `docs/FLOW.md` for the annotated call path with stage percentages.
 | Anyone → API | `X-API-Key` when `API_KEY` is set, applied as **middleware** so new routes are protected by default | `main.py`, `api_guard.py` |
 | Browser → API | CORS allowlist, never `*`; `OPTIONS` exempt from auth | `main.py` |
 | User URL → `git clone` | Host allowlist, private-IP rejection, 512-char cap | `api_guard.validate_repo_url` |
-| Clone → disk | Per-repo size cap, total cache ceiling, LRU eviction, clone watchdog | `disk_guard.py` |
-| Abuse → resources | Per-client per-route rate limit — **in-process**, so N replicas means N× the limit | `api_guard.py` |
+| Clone → disk | Per-repo size cap watched during clone, fetch and checkout; total cache ceiling, LRU eviction | `disk_guard.py` |
+| Commit → report | A chosen commit must be on a branch or tag of the repository itself | `main._checkout_commit` |
+| Request → API | 64 KB body limit; security headers on every response | `api_guard.py` |
+| Abuse → resources | Per-client rate limit (shared through Redis when `REDIS_URL` is set), per-client daily and unfinished-scan limits, a queue with an end, a time limit | `api_guard.py`, `scan_manager.py` |
 
 ---
 
@@ -136,5 +139,6 @@ These are decisions, not accidents. Rationale in `docs/DECISIONS.md`.
 
 - `dependency_analyzer.analyze_dependencies` — cyclomatic complexity **59**
 - `repository_review_engine.review_repository` — cyclomatic complexity **58**
-- The rate limiter is in-process and blocks horizontal scaling
+- One worker, one scan at a time: a second worker needs a clone directory per
+  scan and recovery that knows which worker owned what
 - `frontend/src/pages/Index.tsx` is a dead placeholder

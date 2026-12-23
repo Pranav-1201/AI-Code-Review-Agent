@@ -77,6 +77,10 @@ export interface FileAnalysis {
   patch: string | null;
   /** Empty for scans recorded before J3 added change tracking. */
   refactorChanges?: RefactorChange[];
+  /** The code fields above are empty until useFileCode loads them. */
+  codeOnDemand?: boolean;
+  /** Known before the edits themselves are loaded. */
+  suggestedEditCount?: number;
 
   language: string;
 
@@ -171,6 +175,12 @@ export interface ScanReport {
   repoName: string;
 
   timestamp: string;
+
+  /** The commit that was analysed. Absent from older scans and the demo. */
+  commitSha?: string;
+
+  /** Source files left out because the repository is over the file limit. */
+  filesOverLimit?: number;
 
   summary: {
     files: number;

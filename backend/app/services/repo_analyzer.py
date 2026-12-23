@@ -10,6 +10,7 @@ from pathlib import Path
 from collections import Counter
 from typing import List, Dict
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 
 from backend.app.analysis.ast_parser import parse_python_file
 from backend.app.analysis.dead_code_detector import DeadCodeDetector
@@ -17,7 +18,11 @@ from backend.app.analysis.complexity_analyzer import ComplexityAnalyzer
 from backend.app.analysis.cohesion_analyzer import size_verdict, NO_SIZE_FLAG
 from backend.app.analysis import js_structure
 from backend.app.analysis.manifest_reader import read_manifest, read_toml, table
+from backend.app import scan_deadline
+from backend.app.observability import get_logger
 from backend.app.services import incremental
+
+logger = get_logger("etproject.analysis")
 
 
 # ----------------------------------------------------------
@@ -149,7 +154,7 @@ def describe_unsupported(repo_path: str) -> str:
     if not counts:
         return (
             "This repository contains no files to analyse. "
-            f"ETPROJECT analyses {supported}."
+            f"This tool analyses {supported}."
         )
 
     # Name the languages behind the most common extensions, ignoring the
@@ -171,14 +176,14 @@ def describe_unsupported(repo_path: str) -> str:
     if not named:
         return (
             "This repository contains no source files this tool can analyse. "
-            f"ETPROJECT analyses {supported}."
+            f"This tool analyses {supported}."
         )
 
     found = ", ".join(named)
     return (
         f"No analysable source files found. This repository appears to "
-        f"contain {found}, which ETPROJECT does not analyse. "
-        f"ETPROJECT analyses {supported}."
+        f"contain {found}, which this tool does not analyse. "
+        f"This tool analyses {supported}."
     )
 
 
@@ -561,7 +566,7 @@ def _analyze_file_worker(args):
 # container can tune them with no code change:
 #
 #   ANALYSIS_PARALLEL            "auto" (default) | "off"
-#   ANALYSIS_MAX_WORKERS         int   (default = os.cpu_count())
+#   ANALYSIS_MAX_WORKERS         int   (default = os.cpu_count(), at most 4)
 #   ANALYSIS_PARALLEL_THRESHOLD  int   (default = 8 files to fan out)
 #
 # DETERMINISM CONTRACT: results are consumed in INPUT ORDER (both
@@ -588,7 +593,9 @@ def _resolve_worker_count(n_files: int) -> int:
         configured = int(os.getenv("ANALYSIS_MAX_WORKERS", "0"))
     except ValueError:
         configured = 0
-    max_workers = configured if configured > 0 else (os.cpu_count() or 1)
+    # Each worker is a Python process of about 55 MB, and one per core of a
+    # 20-core machine took over 1 GB to save a few seconds.
+    max_workers = configured if configured > 0 else min(os.cpu_count() or 1, 4)
     return max(1, min(max_workers, n_files))
 
 
@@ -609,7 +616,7 @@ def _map_file_workers(worker_args: List) -> List:
     workers = _resolve_worker_count(n)
 
     if workers <= 1:
-        return [_analyze_file_worker(a) for a in worker_args]
+        return _map_sequentially(worker_args)
 
     # Preferred: billiard (Celery-safe nested pool) — but ONLY off Windows.
     # billiard.Pool is required *inside a Celery prefork worker* (whose daemonic
@@ -628,20 +635,68 @@ def _map_file_workers(worker_args: List) -> List:
             _BilliardPool = None
     if _BilliardPool is not None:
         try:
+            # Leaving the block terminates the pool, stuck workers included.
             with _BilliardPool(processes=workers) as pool:
-                return list(pool.map(_analyze_file_worker, worker_args))
+                results = pool.imap(_analyze_file_worker, worker_args)
+                return [_next_in_time(results) for _ in worker_args]
+        except scan_deadline.ScanTimeLimit:
+            raise
         except Exception as e:  # noqa: BLE001 - fall through, but never silently
-            print(f"[parallel] billiard pool failed ({e!r}); "
-                  f"trying ProcessPoolExecutor")
+            logger.warning("billiard pool failed (%r); trying ProcessPoolExecutor", e)
 
     # Fallback: stdlib process pool (fine outside a Celery worker).
     try:
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            return list(ex.map(_analyze_file_worker, worker_args))
+            try:
+                return list(ex.map(_analyze_file_worker, worker_args,
+                                   timeout=scan_deadline.remaining()))
+            except FuturesTimeout:
+                # Leaving the block waits for every worker, and a stuck one
+                # never ends. Python 3.11 has no public way to stop them.
+                for process in list(ex._processes.values()):
+                    process.terminate()
+                raise scan_deadline.ScanTimeLimit("parsing files took too long") from None
+    except scan_deadline.ScanTimeLimit:
+        raise
     except Exception as e:  # noqa: BLE001
-        print(f"[parallel] ProcessPoolExecutor failed ({e!r}); "
-              f"falling back to SEQUENTIAL for {n} files")
-        return [_analyze_file_worker(a) for a in worker_args]
+        logger.warning("ProcessPoolExecutor failed (%r); falling back to "
+                       "SEQUENTIAL for %d files", e, n)
+        return _map_sequentially(worker_args)
+
+
+def _map_sequentially(worker_args: List) -> List:
+    results = []
+    for args in worker_args:
+        scan_deadline.check()
+        results.append(_analyze_file_worker(args))
+    return results
+
+
+def _next_in_time(results):
+    """The next result of a billiard imap, within the scan's time limit."""
+    from billiard.exceptions import TimeoutError as BilliardTimeout
+    try:
+        return results.next(timeout=scan_deadline.remaining())
+    except BilliardTimeout:
+        raise scan_deadline.ScanTimeLimit("parsing files took too long") from None
+
+
+def list_source_files(repo_path) -> List[Path]:
+    """Every file of a checkout that a scan reads, in walk order."""
+    file_paths = []
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRECTORIES]
+        for file in files:
+            ext = os.path.splitext(file.lower())[1]
+            if ext not in ALL_EXTENSIONS:
+                continue
+            path = Path(root) / file
+            # A link can name any file on this machine, and the report shows
+            # source code.
+            if path.is_symlink():
+                continue
+            file_paths.append(path)
+    return file_paths
 
 
 # ==========================================================
@@ -656,19 +711,13 @@ class RepoAnalyzer:
 
     def analyze_repository(self, repo_path: str,
                            since_sha: str = None,
-                           prior_files: List[Dict] = None) -> List[Dict]:
+                           prior_files: List[Dict] = None,
+                           file_paths: List[Path] = None,
+                           partial: bool = False) -> List[Dict]:
 
         repo_path = Path(repo_path)
-        file_paths = []
-
-        for root, dirs, files in os.walk(repo_path):
-            dirs[:] = [d for d in dirs if d not in IGNORED_DIRECTORIES]
-            for file in files:
-                ext = os.path.splitext(file.lower())[1]
-                if ext not in ALL_EXTENSIONS:
-                    continue
-                path = Path(root) / file
-                file_paths.append(path)
+        if file_paths is None:
+            file_paths = list_source_files(repo_path)
 
         def _rel(path: Path) -> str:
             try:
@@ -688,8 +737,8 @@ class RepoAnalyzer:
         if since_sha and prior_files:
             changed = incremental.changed_files(str(repo_path), since_sha)
             if changed is None:
-                print(f"[incremental] cannot diff since {str(since_sha)[:8]} "
-                      f"-> full analysis")
+                logger.warning("cannot diff since %.8s, so every file is analysed",
+                               since_sha)
             else:
                 reuse_by_path = {f["file_path"]: f for f in prior_files
                                  if isinstance(f, dict) and "file_path" in f}
@@ -708,9 +757,8 @@ class RepoAnalyzer:
             # Reassemble in walk order so output is identical to a full pass.
             raw_results = [fresh_by_path.get(rels[p]) or reuse_by_path.get(rels[p])
                            for p in file_paths]
-            print(f"[incremental] re-analyzed {len(to_analyze)}, "
-                  f"reused {len(file_paths) - len(to_analyze)} of "
-                  f"{len(file_paths)} files")
+            logger.info("re-analyzed %d, reused %d of %d files", len(to_analyze),
+                        len(file_paths) - len(to_analyze), len(file_paths))
 
         files_data = []
         seen_paths = set()
@@ -725,20 +773,31 @@ class RepoAnalyzer:
         # Interprocedural dead-function detection (retires the file-level
         # name-bag). Keyed by file_path so each file gets exactly its own dead
         # functions, with dynamic-dispatch and entrypoint awareness.
+        #
+        # Not on part of a repository: the only caller of a function may be in
+        # a file that was left out.
         code_files = [f for f in files_data if f.get("is_code", True)]
-        sources = {f["file_path"]: f.get("content", "") for f in code_files}
-        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
-            sources, public_api=is_installable_package(repo_path))
+        dead_by_path = {}
+        if not partial:
+            sources = {f["file_path"]: f.get("content", "") for f in code_files}
+            dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
+                sources, public_api=is_installable_package(repo_path))
 
         for file in code_files:
             file["dead_code"]["unused_functions"] = dead_by_path.get(file["file_path"], [])
 
-        print(f"Repository scan complete. {len(files_data)} files found ({len(code_files)} code files).")
+        logger.info("parsed %d files, %d of them code", len(files_data), len(code_files))
         return files_data
 
 
 def analyze_repository(repo_path: str, since_sha: str = None,
-                       prior_files: List[Dict] = None):
+                       prior_files: List[Dict] = None,
+                       file_paths: List[Path] = None, partial: bool = False):
+    """Analyse a checkout: `file_paths` only, or every source file in it.
+
+    `partial` says that `file_paths` leaves some of them out.
+    """
     analyzer = RepoAnalyzer()
     return analyzer.analyze_repository(repo_path, since_sha=since_sha,
-                                       prior_files=prior_files)
+                                       prior_files=prior_files,
+                                       file_paths=file_paths, partial=partial)

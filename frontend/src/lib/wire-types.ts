@@ -98,6 +98,10 @@ export interface WireFile {
   /** Validated field by field in normalizeRefactorChanges. */
   refactor_changes?: unknown;
 
+  /** The four code fields are not here; ask GET /scan/{id}/file for them. */
+  code_on_demand?: boolean;
+  suggested_edit_count?: number;
+
   language?: string;
   lang?: string;
   duplicates?: WireDuplicate[];
@@ -112,6 +116,11 @@ export interface WireFile {
   file_role?: FileAnalysis["fileRole"];
   fileRole?: FileAnalysis["fileRole"];
 }
+
+/** GET /scan/{id}/file. */
+export type WireFileCode = Pick<
+  WireFile, "original_code" | "improved_code" | "patch" | "refactor_changes"
+>;
 
 export interface WireDependency {
   name?: string;
@@ -153,6 +162,10 @@ export interface WireSummary {
 }
 
 export interface WireReport {
+  /** Both absent from scans stored before they were recorded. */
+  commit_sha?: string | null;
+  scanned_at?: string;
+  files_over_limit?: number;
   error?: string;
   repository_summary?: WireSummary;
   summary?: WireSummary;
@@ -172,6 +185,8 @@ export interface WireScanStatus {
   progress: number;
   stage?: string;
   stage_detail?: string;
+  /** Only while status is "queued". 1 is next. */
+  queue_position?: number;
   files_processed?: number;
   total_files?: number;
   /** Very old scans stored the bare list of file reports. */
@@ -189,36 +204,3 @@ export interface WireScanRow {
   issues_found?: number;
 }
 
-/** GET /settings. */
-export interface WireSettings {
-  analysis?: {
-    scan_depth?: string;
-    analysis_level?: string;
-    max_files?: number;
-    min_file_lines?: number;
-    ignored_patterns?: string[];
-  };
-  security?: Record<string, boolean>;
-  ai?: {
-    model?: string;
-    generate_suggestions?: boolean;
-    generate_explanations?: boolean;
-    generate_improved_code?: boolean;
-    max_suggestions_per_file?: number;
-  };
-  performance?: {
-    parallel_analysis?: boolean;
-    cache_results?: boolean;
-    timeout_seconds?: number;
-  };
-  ui?: {
-    chart_animations?: boolean;
-    show_line_numbers?: boolean;
-    default_code_tab?: string;
-  };
-  export?: {
-    default_format?: string;
-    include_source_code?: boolean;
-    include_patches?: boolean;
-  };
-}

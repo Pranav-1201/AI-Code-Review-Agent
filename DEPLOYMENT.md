@@ -11,11 +11,10 @@ back via `GET /scan/{scan_id}`.
 ```
 
 Broker/backend are **env-driven** (`CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`).
-With **no** `CELERY_BROKER_URL`, Celery runs **eager** (synchronous, in-process) —
-that is the fallback for the test suite / CI / a bare local run. Real async
-dispatch requires a broker, i.e. Docker. **Native Windows without Docker is not a
-supported *async* path** (it falls back to eager, which blocks the request for the
-whole scan).
+With **no** `CELERY_BROKER_URL`, one background thread of the API process runs
+the scans, in order. `POST /scan` answers at once either way. Use the broker on a
+server: only a separate worker process can be stopped from outside when a scan
+hangs.
 
 ## Run the stack
 
@@ -24,9 +23,7 @@ docker compose up --build
 ```
 
 That builds one image (used by both `api` and `worker`) and starts `redis`, `api`,
-and `worker`. Phase E moved the ML stack (torch/transformers/faiss) out of this
-image into `requirements-ml.lock`, which the Dockerfile does not install, so the
-base lock is 174 packages and the multi-GB CPU-torch wheel is gone. Code-only
+and `worker`. The lock is 45 packages with no machine-learning stack. Code-only
 rebuilds are fast — dependencies are a cached layer.
 
 This is the **development** stack. For a real deployment, see
@@ -332,7 +329,7 @@ and copy the backup directory off the host from time to time.
    - `docker compose logs worker` shows:
      - `celery@... ready.`
      - the task in the registered list: `. scan.run`
-     - (if a scan was interrupted previously) `[worker] recovered N interrupted scan(s)...`
+     - (if a scan was interrupted previously) `recovered N interrupted scan(s) from a previous run`
 4. **API is serving**
    - `curl http://localhost:8000/` → `{"message":"AI Code Review Agent Running"}`.
 5. **Enqueue a scan → worker picks it up out-of-process**
@@ -342,7 +339,7 @@ and copy the backup directory off the host from time to time.
      when finished, `Task scan.run[...] succeeded`.
 6. **Status flows back through the shared volume**
    - `curl http://localhost:8000/scan/<uuid>` → status advances
-     `starting → cloning → analyzing → finalizing → complete`
+     `queued → cloning → analyzing → finalizing → complete`
      (or `error` with a message). The API reads this from the same
      `scan_states.db` the worker wrote — proving the shared-volume round-trip.
 
@@ -352,12 +349,18 @@ and copy the backup directory off the host from time to time.
 |-----|-----|--------|---------|
 | `CELERY_BROKER_URL` | ✅ | ✅ | Broker. Unset ⇒ eager mode. Compose: `redis://redis:6379/0`. |
 | `CELERY_RESULT_BACKEND` | ✅ | ✅ | Optional; scan results persist in SQLite, not here. Compose: `redis://redis:6379/1`. |
-| `DATA_DIR` | ✅ | ✅ | Directory for the databases and settings. The image sets `/data`. Unset outside a container ⇒ the per-user data directory (`%LOCALAPPDATA%\repograde`, or `~/.local/share/repograde`). Must be a real environment variable, not a line in `.env`. |
+| `DATA_DIR` | ✅ | ✅ | Directory for the databases. The image sets `/data`. Unset outside a container ⇒ the per-user data directory (`%LOCALAPPDATA%\repograde`, or `~/.local/share/repograde`). Must be a real environment variable, not a line in `.env`. |
 | `SCAN_DB_PATH` | ✅ | ✅ | Overrides the scan store file alone. **Must be the same shared volume path in both** (`/data/scan_states.db`). |
 | `API_KEY` | ✅ | — | Shared secret required in `X-API-Key`. **Unset ⇒ the API is open.** Worker serves no HTTP, so it has none. The `web` container also receives it and serves it to the browser via `/config.js` (D36). |
 | `ALLOWED_ORIGINS` | ✅ | — | Comma-separated CORS origins. Default: localhost dev ports. Never `*`. |
 | `ALLOWED_GIT_HOSTS` | ✅ | — | Comma-separated cloneable hosts. Setting it **replaces** the defaults (github/gitlab/bitbucket). |
 | `RATE_LIMIT_PER_MINUTE` | ✅ | — | Per client, per route. Default 60. |
+| `SCANS_PER_DAY` | ✅ | — | New scans per client in 24 hours. Default 50, `0` = no limit. Kept in the scan store, shared by every replica. The client addresses behind it are deleted by the first scan or restart after a day. |
+| `MAX_ACTIVE_SCANS` | ✅ | — | Unfinished scans per client. Default 3. |
+| `MAX_QUEUED_SCANS` | ✅ | — | Scans that may wait, from everyone. Default 20. Beyond it the answer is 503. |
+| `SCAN_TIMEOUT_SECONDS` | ✅ | ✅ | Time one scan may run. Default 600. **Give both the same value**: the API sets the worker's hard limit from it, 60 seconds later. The page gives up after 12 minutes. |
+| `ANALYSIS_MAX_WORKERS` | — | ✅ | Processes that parse files. Default: one per core, at most 4. Each takes about 55 MB. |
+| `MAX_SCAN_FILES` | — | ✅ | Files reviewed in one repository. Default 2000. A report over the limit says how many files it left out. Without a broker the API runs scans itself and reads it there. |
 | `REDIS_URL` | ✅ | — | Shares the rate-limit window across API replicas. **Unset ⇒ per-replica limiting.** Point it at the broker the stack already runs, on its own database: `redis://redis:6379/2`. Worker serves no HTTP, so it needs none. |
 
 Full annotated list, including the frontend and LLM variables: **`.env.example`**.
@@ -398,9 +401,8 @@ metadata) and internal hosts out of reach even if the allowlist is widened.
 
 ### Dependency pinning
 
-`requirements.lock` is a **pip-compile resolution** of `requirements.txt` — 76
-pinned packages including transitives, with the `--extra-index-url` for the CPU
-torch wheel baked in so the file is self-contained. CI and the Docker image both
+`requirements.lock` is a **pip-compile resolution** of `requirements.txt` — 45
+pinned packages including transitives. CI and the Docker image both
 install from it (`pip install -r requirements.lock`) so a transitive release
 cannot silently change what ships between two builds of the same commit.
 `requirements.txt` remains the loose human-edited declaration of intent.
@@ -410,13 +412,13 @@ virtualenv captured 131 packages including `chromadb`, `langchain`, `langgraph`,
 `kubernetes` and `onnxruntime` — none declared, none imported — which would have
 been baked into the production image. Regeneration command is in the lock header.
 
-Two known gaps, both tracked for Phase E (image slimming): `pandas` and
-`python-multipart` are declared in `requirements.txt` but imported nowhere, and
-`torch` (~2 GB even as the CPU wheel) is pulled in for `llm_service.py` alone
-despite the LLM path being gated off by default.
+`backend/tests/test_dependency_weight.py` fails when a declared package is not
+imported by shipped code, or an imported one is not declared.
 
 ## Evidence already gathered (in-repo, no Docker)
 
+- **Scans without a broker** — `backend/tests/test_scan_queue.py`: the request
+  returns before the scan, one scan runs at a time, limits and lost scans.
 - **Eager wiring** — `backend/tests/test_celery.py` (in the default suite): eager
   default without a broker; the task defers to `main.run_scan_pipeline`; worker
   owns zombie recovery; the API skips recovery in broker mode.
@@ -437,7 +439,7 @@ run by hand on Windows:
 | Job | Steps |
 |-----|-------|
 | `backend` | `pip install -r requirements.lock` → `pytest -q` → `run_benchmark.py --gate` |
-| `frontend` | `npm ci` → `npx tsc --noEmit` → `npm run build` |
+| `frontend` | `npm ci` → `npx tsc -b` → `npm run build` |
 
 No environment variables are set, on purpose: every optional integration is off
 by default, `API_KEY` unset exercises the open-API path, and `CELERY_BROKER_URL`
@@ -518,7 +520,10 @@ re-analysis. Both are now bounded.
 | Variable | Default | Effect |
 |---|---|---|
 | `MAX_CACHE_MB` | `5120` | Combined ceiling across both caches. When exceeded, least-recently-scanned repositories are evicted — clone and prior together — at the start of the next scan. |
-| `MAX_REPO_MB` | `1024` | Ceiling on a single repository. A clone growing past it is killed mid-flight, the partial tree deleted, and the scan fails with a clear error. |
+| `MAX_REPO_MB` | `1024` | Ceiling on a single repository. A clone growing past it is killed mid-flight, the partial tree deleted, and the scan fails with a clear error. Fetches and checkouts of a cached clone are watched too. |
+| `MAX_FILE_CACHE_MB` | `512` | Ceiling on the per-file review cache. The oldest entries go first. |
+| `MAX_SCANS_PER_REPO` | `10` | Finished scans kept for one repository. |
+| `MAX_STORED_SCANS` | `200` | Finished scans kept in total. Older ones are deleted when a scan finishes. |
 
 Eviction runs inline at the start of a scan, not on a timer. An idle
 deployment therefore reclaims nothing until the next scan arrives — which is
@@ -566,21 +571,8 @@ sent anywhere. To turn it on, set the DSN and optionally `SENTRY_ENVIRONMENT`
 `SENTRY_TRACES_SAMPLE_RATE` defaults to `0.0`; raise it only if you want
 performance tracing and accept the cost.
 
-### Optional ML stack
+### No machine-learning stack
 
-The production image does **not** install `torch`, `transformers`,
-`sentence-transformers`, or `faiss-cpu`. No shipped configuration could reach
-that code: no FAISS index is built into the image, so retrieval takes its
-fallback path, and `ENABLE_CODEBERT` defaults to `false`. Removing them took
-the base lock from 282 pinned packages to 163 and dropped the multi-gigabyte
-CPU-torch wheel.
-
-A deployment that genuinely wants CodeBERT scoring or FAISS retrieval needs
-both locks, and an index built into the image:
-
-```
-pip install -r requirements.lock -r requirements-ml.lock
-```
-
-Without the extra installed, the retrieval and CodeBERT paths degrade quietly
-and log at warning level. They do not fail the scan.
+Nothing in this service loads a model. The unused retrieval and CodeBERT paths
+and their optional lockfile were removed in Phase 3, after they were measured
+holding about 440 MB of memory for output that no report contained.

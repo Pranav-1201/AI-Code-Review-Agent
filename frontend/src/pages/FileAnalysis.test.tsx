@@ -1,10 +1,12 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ScanReport } from "@/lib/types";
 
 const mockUseScan = vi.fn();
 vi.mock("@/context/ScanContext", () => ({ useScan: () => mockUseScan() }));
+const mockGetFileCode = vi.fn();
+vi.mock("@/lib/api", () => ({ getFileCode: (...args: unknown[]) => mockGetFileCode(...args) }));
 
 import FileAnalysis from "./FileAnalysis";
 
@@ -54,7 +56,7 @@ const WITHOUT_EDITS = {
 
 function renderWith(files: unknown[]) {
   mockUseScan.mockReturnValue({
-    currentReport: { files } as unknown as ScanReport,
+    currentReport: { id: "scan-1", files } as unknown as ScanReport,
   });
   return render(<FileAnalysis />);
 }
@@ -90,5 +92,50 @@ describe("FileAnalysis code panes", () => {
     renderWith([WITHOUT_EDITS]);
 
     expect(screen.queryByRole("tab", { name: "What changed" })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The stored report has no code in it, so the page asks for the file it shows.
+ */
+describe("FileAnalysis code on demand", () => {
+  const slim = (path: string, edits = 0) => ({
+    ...WITHOUT_EDITS, name: path, path, original_code: "", codeOnDemand: true,
+    suggestedEditCount: edits,
+  });
+
+  it("asks for the open file only, and shows it", async () => {
+    mockGetFileCode.mockReset().mockResolvedValue({ original_code: "first = 1" });
+    renderWith([slim("a.py", 2), slim("b.py")]);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading code");
+    expect(await screen.findByRole("tab", { name: "What changed" })).toBeInTheDocument();
+    expect(document.body).toHaveTextContent("first = 1");
+    expect(mockGetFileCode.mock.calls.map((c) => c.slice(0, 2))).toEqual([["scan-1", "a.py"]]);
+  });
+
+  it("never shows a late answer under another file's name", async () => {
+    const answers: Record<string, (code: object) => void> = {};
+    mockGetFileCode.mockReset().mockImplementation(
+      (_id: string, path: string) => new Promise((resolve) => { answers[path] = resolve; }));
+    renderWith([slim("a.py"), slim("b.py")]);
+    fireEvent.click(screen.getByRole("button", { name: /b\.py/ }));
+
+    await act(async () => answers["a.py"]({ original_code: "from_a = 1" }));
+    expect(document.body).not.toHaveTextContent("from_a");
+    await act(async () => answers["b.py"]({ original_code: "from_b = 1" }));
+    expect(document.body).toHaveTextContent("from_b = 1");
+  });
+
+  it("says when the code could not be loaded, and tries again", async () => {
+    mockGetFileCode.mockReset()
+      .mockRejectedValueOnce(new Error("File not found in this scan."))
+      .mockResolvedValue({ original_code: "back = 1" });
+    renderWith([slim("a.py")]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("File not found in this scan.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("tab", { name: "Original" })).toBeInTheDocument();
+    expect(document.body).toHaveTextContent("back = 1");
   });
 });

@@ -8,9 +8,9 @@ import json
 import sys
 from typing import Dict, List, NamedTuple, Tuple
 
-from backend.app.services.repo_analyzer import analyze_repository
+from backend.app import scan_deadline
+from backend.app.observability import get_logger
 from backend.app.services.llm_service import analyze_code
-from backend.app.services.report_generator import generate_review_report
 from backend.app.analysis.heuristic_refactor_engine import HeuristicRefactorEngine
 from backend.app.analysis.dependency_analyzer import analyze_dependencies
 from backend.app.analysis.dependency_graph import build_dependency_graph
@@ -23,6 +23,8 @@ from backend.app.analysis.cohesion_analyzer import NO_SIZE_FLAG
 from backend.app.analysis.taint_analyzer import propagate_interprocedural_taint
 from backend.app.analysis.framework_detector import summarize_frameworks
 from backend.app.analysis.architecture_analyzer import analyze_architecture
+
+logger = get_logger("etproject.review")
 
 _cache_manager = CacheManager()
 
@@ -185,9 +187,13 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     #
     # The dead-code verdict is part of the key for the same reason. It depends
     # on the file's name and on every OTHER file, neither of which is content.
+    #
+    # The path and the explanation depth are part of it because the stored
+    # result contains the first and is written for the second.
     dead_code_key = json.dumps(file_data.get("dead_code") or {}, sort_keys=True)
     _cache_version = (f"{incremental.ANALYZER_VERSION}|{file_role}|"
-                      f"{file_data.get('file_type', 'production')}|{dead_code_key}")
+                      f"{file_data.get('file_type', 'production')}|{dead_code_key}|"
+                      f"{file_path}|{explanation_depth}")
     cached_result = _cache_manager.get(code, imports, version=_cache_version)
     if cached_result:
         return cached_result
@@ -260,9 +266,9 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
             smells
         )
 
-    except Exception as e:
+    except Exception:
 
-        print(f"Analysis failed for {file_name}: {e}")
+        logger.exception("review failed for %s", file_path)
 
         analysis_result = {
             "code_quality_score": 0,
@@ -270,7 +276,7 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
                 "issues": [{
                     "type": "analysis_error",
                     "severity": "high",
-                    "message": str(e)
+                    "message": "This file could not be reviewed."
                 }],
                 "security_risks": []
             }
@@ -450,15 +456,6 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     doc_coverage = file_data.get("documentation_coverage", 0)
     undocumented_count = file_data.get("undocumented_functions", 0)
 
-    report = generate_review_report(
-        file_name=file_name,
-        analysis_result=analysis_result,
-        refactor_result=refactor_result,
-        complexity_metrics=complexity_metrics,
-        smell_metrics=smells,
-        undocumented_count=undocumented_count
-    )
-
     final_output = {
         "file_path": file_path,
         "file_name": file_name,
@@ -469,7 +466,6 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
         "lines": lines,
         "issues": formatted_issues,
         "security_risks": merged_security,
-        "report": report,
         "refactor_summary": refactor_result.get("explanation", ""),
         "refactor_suggestion": refactor_result.get("improved_code", ""),
         "patch": refactor_result.get("patch", None),
@@ -729,8 +725,6 @@ def _aggregate_results(results: List[Dict], file_reports: List[Dict]) -> _Aggreg
         # Normalize path
         fpath = result["file_path"].replace("\\", "/")
         result["file_path"] = fpath
-
-        print(f"Processed file: {fpath}")
 
         file_reports.append(_file_report_from_result(result, fpath))
 
@@ -1047,13 +1041,16 @@ class RepositoryReviewEngine:
                 file_reports.append(_non_code_file_report(file_data))
                 continue
 
+            scan_deadline.check()
             result = analyze_single_file(file_data, self.refactor_engine,
                                          explanation_depth=explanation_depth)
             results.append(result)
 
         # Phase 4: escalate sinks reachable from untrusted input across
         # function calls now that every file (hence the call graph) is known.
+        scan_deadline.check()
         apply_interprocedural_taint(results)
+        scan_deadline.check()
 
         # --------------------------------------------------
         # Aggregate results

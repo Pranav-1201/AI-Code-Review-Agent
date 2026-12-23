@@ -18,7 +18,8 @@ from backend.app.services.celery_app import celery_app
 
 
 @celery_app.task(name="scan.run", bind=True)
-def run_scan_task(self, scan_id: str, repo_url: str, explanation_depth: str = "senior"):
+def run_scan_task(self, scan_id: str, repo_url: str, explanation_depth: str = "senior",
+                  commit: str = None):
     """Run one repository scan out-of-process.
 
     Returns the scan result dict for observability, but callers do not rely on
@@ -27,4 +28,4 @@ def run_scan_task(self, scan_id: str, repo_url: str, explanation_depth: str = "s
     """
     import main  # lazy: see module docstring
 
-    return main.run_scan_pipeline(scan_id, repo_url, explanation_depth)
+    return main.run_scan_pipeline(scan_id, repo_url, explanation_depth, commit)

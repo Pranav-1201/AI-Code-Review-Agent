@@ -94,6 +94,18 @@ export default function ScanResults() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Scan Results</h1>
         <p className="text-muted-foreground mt-1 font-mono text-sm">{currentReport.repoUrl}</p>
+        <p className="text-muted-foreground mt-1 text-xs">
+          {currentReport.commitSha && (
+            <>Commit <code title={currentReport.commitSha}>{currentReport.commitSha.slice(0, 7)}</code>, </>
+          )}
+          scanned <time dateTime={currentReport.timestamp}>{new Date(currentReport.timestamp).toLocaleString()}</time>
+        </p>
+        {currentReport.filesOverLimit && (
+          <p role="note" className="text-warning mt-2 text-sm">
+            This report is partial. {currentReport.filesOverLimit} more source files are over the
+            file limit and were not analysed.
+          </p>
+        )}
       </div>
 
       {/* 1. Verdict hero — health is the anchor, everything else is context. */}

@@ -2,18 +2,9 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { ScanReport, ScanHistoryItem } from "@/lib/types";
 import { startAndStreamScan, listScans } from "@/lib/api";
 import { mapApiResponse } from "@/lib/response-mapper";
-import type { WireReport } from "@/lib/wire-types";
+import type { WireReport, WireScanStatus } from "@/lib/wire-types";
 import { mockScanReport, mockScanHistory } from "@/lib/mock-data";
 import { toast } from "sonner";
-
-interface ScanStatus {
-  status: string;
-  progress: number;
-  stage?: string;
-  stage_detail?: string;
-  files_processed?: number;
-  total_files?: number;
-}
 
 interface ScanContextType {
   currentReport: ScanReport | null;
@@ -21,11 +12,11 @@ interface ScanContextType {
   scanHistory: ScanHistoryItem[];
   isScanning: boolean;
   setIsScanning: (v: boolean) => void;
-  triggerScan: (repoUrl: string) => Promise<void>;
+  triggerScan: (repoUrl: string, commit?: string) => Promise<void>;
   loadDemo: () => void;
   refreshHistory: () => Promise<void>;
   scanError: string | null;
-  scanStatus: ScanStatus | null;
+  scanStatus: WireScanStatus | null;
 }
 
 const ScanContext = createContext<ScanContextType | undefined>(undefined);
@@ -36,7 +27,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null);
+  const [scanStatus, setScanStatus] = useState<WireScanStatus | null>(null);
 
   // Pull persisted scan history from the backend (Fix K) so it survives a page
   // reload instead of living only in this in-memory context. Backend rows are
@@ -66,7 +57,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     refreshHistory();
   }, []);
 
-  const triggerScan = async (repoUrl: string) => {
+  const triggerScan = async (repoUrl: string, commit?: string) => {
 
     setIsScanning(true);
     setScanError(null);
@@ -74,11 +65,9 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
     try {
 
-      const rawData = await startAndStreamScan(repoUrl, (status) => {
+      const { scanId, result: rawData } = await startAndStreamScan(repoUrl, (status) => {
         setScanStatus(status);
-      });
-
-      console.log("Raw API Response:", rawData);
+      }, commit);
 
       const normalized: WireReport = Array.isArray(rawData)
         ? { file_reports: rawData }
@@ -97,7 +86,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
         throw new Error("Scan finished but no files were analyzed.");
       }
 
-      const report = mapApiResponse(normalized, repoUrl);
+      const report = mapApiResponse(normalized, repoUrl, scanId);
 
       // Store report
       setCurrentReport(report);

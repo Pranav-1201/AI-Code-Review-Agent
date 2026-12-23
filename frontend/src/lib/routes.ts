@@ -168,15 +168,6 @@ export const ROUTES: readonly RouteMeta[] = [
     indexable: true,
     navGroup: "System",
   },
-  {
-    path: "/settings",
-    title: "Settings",
-    // noindex: a preferences screen has nothing to rank for, and indexing it
-    // spends crawl budget on a page no search result should ever point at.
-    description: "Configure scan behaviour and application preferences.",
-    indexable: false,
-    navGroup: "System",
-  },
 ];
 
 /** Look up a route by exact path. Returns undefined for unknown paths. */

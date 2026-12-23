@@ -1,12 +1,9 @@
 # ==========================================================
 # File: llm_service.py
-# Purpose: Core AI code analysis service combining
-#          RAG retrieval + transformer inference +
-#          deterministic heuristics.
+# Purpose: Turn one file's measurements into its review: issues,
+#          score, explanation and suggestions. Deterministic.
 # ==========================================================
 
-import os
-import ast
 from typing import Dict, List, Any
 
 from backend.app.services.security_analyzer import detect_security_issues
@@ -16,83 +13,8 @@ from backend.app.services.explanation_engine import generate_explanation as _llm
 
 
 # ----------------------------------------------------------
-# Phase 0 — CodeBERT gated behind environment flag
+# Deterministic Issue Probability
 # ----------------------------------------------------------
-# CodeBERT is NOT fine-tuned for issue classification.
-# Until a labeled training dataset is built and fine-tuning
-# is completed (Phase 5), the model outputs are random noise.
-# Set ENABLE_CODEBERT=true in .env ONLY when a fine-tuned
-# checkpoint is available. Default is deterministic mode.
-# ----------------------------------------------------------
-
-ENABLE_CODEBERT = os.getenv("ENABLE_CODEBERT", "false").lower() == "true"
-
-MODEL_NAME = "microsoft/codebert-base"
-
-
-# ----------------------------------------------------------
-# Global cached objects (loaded once)
-# ----------------------------------------------------------
-
-_tokenizer = None
-_model = None
-_retriever = None
-
-
-# ----------------------------------------------------------
-# Model Loader (safe lazy loading)
-# Only executes when ENABLE_CODEBERT=true
-# ----------------------------------------------------------
-
-def load_model():
-    global _tokenizer, _model
-
-    if not ENABLE_CODEBERT:
-        # Skip entirely — deterministic mode is active
-        return
-
-    # Import only when needed — avoids torch/transformers
-    # overhead when running in deterministic mode
-    from transformers import AutoTokenizer, AutoModelForSequenceClassification
-    import torch
-    from backend.app.config import HF_TOKEN
-
-    if _tokenizer is None:
-        _tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_NAME,
-            token=HF_TOKEN
-        )
-
-    if _model is None:
-        _model = AutoModelForSequenceClassification.from_pretrained(
-            MODEL_NAME,
-            num_labels=2,
-            token=HF_TOKEN
-        )
-
-
-# ----------------------------------------------------------
-# Retriever Loader
-# ----------------------------------------------------------
-
-def get_retriever():
-    global _retriever
-
-    if _retriever is None:
-        # Local import: retriever_service reaches for the optional ML stack,
-        # and importing it at module scope would make every scan path require
-        # dependencies no shipped configuration can reach.
-        from backend.app.services.retriever_service import CodeRetriever
-
-        _retriever = CodeRetriever()
-
-    return _retriever
-
-
-# ----------------------------------------------------------
-# Deterministic Issue Probability  (Phase 0 replacement)
-# ----------------------------------------------------------
-# Replaces CodeBERT inference until fine-tuning is complete.
 # Derived entirely from static analysis signals already
 # computed by ComplexityAnalyzer and SecurityAnalyzer —
 # making the score 100% reproducible and meaningful.
@@ -111,8 +33,7 @@ def _compute_deterministic_probability(
 ) -> float:
     """
     Compute a deterministic issue probability (0.0–1.0) from
-    static analysis signals. Used in place of CodeBERT until
-    a fine-tuned model is available (Phase 5).
+    static analysis signals.
 
     Parameters
     ----------
@@ -505,24 +426,11 @@ def analyze_code(
         to detect_security_issues for filtering.
     """
 
-    # Only load model if CodeBERT is explicitly enabled
-    load_model()
-
     functions = functions or []
     imports = imports or []
 
     # ------------------------------------------------------
-    # STEP 1: Retrieve repository context (RAG)
-    # Context is preserved for future Phase 5 LLM integration
-    # ------------------------------------------------------
-
-    try:
-        context_chunks = get_retriever().retrieve(code)
-    except Exception:
-        context_chunks = []
-
-    # ------------------------------------------------------
-    # STEP 2: Security analysis
+    # STEP 1: Security analysis
     # Use pre-computed issues from caller when available
     # to avoid duplicate analysis (single source of truth)
     # ------------------------------------------------------
@@ -531,7 +439,7 @@ def analyze_code(
         security_issues = detect_security_issues(code, is_test_file=is_test_file)
 
     # ------------------------------------------------------
-    # STEP 3: Complexity from AST analyzer
+    # STEP 2: Complexity from AST analyzer
     # ------------------------------------------------------
 
     comp_data = {
@@ -549,56 +457,23 @@ def analyze_code(
         )
 
     # ------------------------------------------------------
-    # STEP 4: Issue probability
-    # --
-    # CODEBERT MODE (ENABLE_CODEBERT=true):
-    #   Uses the transformer model for inference.
-    #   Only enable once a fine-tuned checkpoint exists.
-    # --
-    # DETERMINISTIC MODE (default):
-    #   Derives probability from static analysis signals.
-    #   100% reproducible — same code always scores the same.
+    # STEP 3: Issue probability
+    # Derived from static analysis signals, so the same code
+    # always scores the same.
     # ------------------------------------------------------
 
     line_count = len(code.splitlines())
 
-    if ENABLE_CODEBERT and _tokenizer is not None and _model is not None:
-        import torch
-
-        context_text = "\n".join(context_chunks[:3])  # limit context size
-
-        prompt = f"""
-Repository Context:
-{context_text}
-
-Code:
-{code}
-"""
-        inputs = _tokenizer(
-            prompt,
-            return_tensors="pt",
-            truncation=True,
-            max_length=512
-        )
-
-        with torch.no_grad():
-            outputs = _model(**inputs)
-
-        probs = torch.softmax(outputs.logits, dim=1).tolist()[0]
-        issue_probability = probs[1]
-
-    else:
-        # Deterministic fallback — derived from real signals
-        issue_probability = _compute_deterministic_probability(
-            cc=comp_data["cyclomatic_complexity"],
-            depth=comp_data["max_loop_depth"],
-            sec_issues=security_issues,
-            line_count=line_count
-        )
-        probs = [round(1.0 - issue_probability, 3), round(issue_probability, 3)]
+    issue_probability = _compute_deterministic_probability(
+        cc=comp_data["cyclomatic_complexity"],
+        depth=comp_data["max_loop_depth"],
+        sec_issues=security_issues,
+        line_count=line_count
+    )
+    probs = [round(1.0 - issue_probability, 3), round(issue_probability, 3)]
 
     # ------------------------------------------------------
-    # STEP 5: Heuristic issue detection
+    # STEP 4: Heuristic issue detection
     # Single source of truth: complexity comes from the
     # ComplexityAnalyzer (step 3 above). _heuristic_analysis
     # generates issue messages FROM that complexity, not its
@@ -633,7 +508,7 @@ Code:
     breakdown = score_result[1] if isinstance(score_result, tuple) else {}
 
     # ------------------------------------------------------
-    # STEP 6: Generate file-specific explanation
+    # STEP 5: Generate file-specific explanation
     # ------------------------------------------------------
 
     # Extract doc coverage if passed via complexity_metrics metadata
@@ -674,7 +549,7 @@ Code:
     )
 
     # ------------------------------------------------------
-    # STEP 7: Structured result
+    # STEP 6: Structured result
     # ------------------------------------------------------
 
     return {
@@ -693,6 +568,5 @@ Code:
             "explanation":     explanation,
             "explanation_source": explanation_source,   # PHASE 5: "llm" | "deterministic"
             "suggestions":     suggestions
-        },
-        "retrieved_context": context_chunks
+        }
     }

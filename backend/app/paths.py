@@ -5,7 +5,7 @@
 #
 # Two kinds of file, with different lifetimes:
 #
-#   data_dir()   Databases and settings. Losing them loses something. In the
+#   data_dir()   Databases. Losing them loses something. In the
 #                container this is the /data volume.
 #   cache_dir()  Rebuilt on demand. In the container this is the user's home,
 #                NOT the volume: the per-file cache has no eviction, so on a

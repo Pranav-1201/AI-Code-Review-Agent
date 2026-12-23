@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExplanationSourceBadge } from "@/components/ExplanationSourceBadge";
 import { FindingCard } from "@/components/FindingCard";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import rehypeSanitize from "rehype-sanitize";
 import { CodeViewer } from "@/components/CodeViewer";
 import { SuggestedEditsPane } from "@/components/SuggestedEditsPane";
 import { WhatChangedPane } from "@/components/WhatChangedPane";
+import { useFileCode } from "@/hooks/useFileCode";
 
 const VISIBLE_FILES = 50; // Virtual limit for sidebar
 
@@ -51,6 +53,11 @@ export default function FileAnalysis() {
     });
   }, [currentReport, searchTerm, languageFilter]);
 
+  const file = selectedFilePath
+    ? currentReport?.files.find((f) => f.path === selectedFilePath)
+    : filteredFiles[0];
+  const { code, error: codeError, retry: retryCode } = useFileCode(currentReport?.id, file);
+
   if (!currentReport) {
     return (
       <EmptyState icon={FileCode} title="Run a scan to see file analysis" />
@@ -58,10 +65,7 @@ export default function FileAnalysis() {
   }
 
   const visibleFiles = filteredFiles.slice(0, visibleCount);
-
-  const file = selectedFilePath
-    ? currentReport.files.find((f) => f.path === selectedFilePath)
-    : filteredFiles[0];
+  const hasEdits = (file?.suggestedEditCount ?? file?.refactorChanges?.length ?? 0) > 0 || !!file?.patch;
 
   return (
     <div className="space-y-6">
@@ -233,33 +237,40 @@ export default function FileAnalysis() {
             <Card className="bg-card border-border/50 min-w-0">
               <CardHeader><CardTitle className="text-lg">Code</CardTitle></CardHeader>
               <CardContent className="min-w-0">
-                <Tabs defaultValue="original">
-                  <TabsList className="bg-secondary/30">
-                    <TabsTrigger value="original">Original</TabsTrigger>
-                    <TabsTrigger value="suggested">Suggested edits</TabsTrigger>
-                    {((file.refactorChanges?.length ?? 0) > 0 || file.patch) && (
-                      <TabsTrigger value="changed">What changed</TabsTrigger>
-                    )}
-                  </TabsList>
-                  <TabsContent value="original" className="min-w-0">
-                    <div className="bg-background border border-border/50 rounded-lg overflow-x-auto overflow-y-auto max-h-[600px] py-4 shadow-inner">
-                      <CodeViewer code={file.original_code} />
-                    </div>
-                  </TabsContent>
-                  <TabsContent value="suggested" className="min-w-0">
-                    <SuggestedEditsPane
-                      improvedCode={file.improved_code}
-                      originalCode={file.original_code}
-                      changes={file.refactorChanges ?? []}
-                      language={file.language}
-                    />
-                  </TabsContent>
-                  {((file.refactorChanges?.length ?? 0) > 0 || file.patch) && (
-                    <TabsContent value="changed" className="min-w-0">
-                      <WhatChangedPane changes={file.refactorChanges ?? []} patch={file.patch} />
+                {codeError ? (
+                  <div role="alert" className="flex items-center gap-3 text-sm text-muted-foreground">
+                    <span>The code for this file could not be loaded. {codeError}</span>
+                    <Button variant="outline" size="sm" onClick={retryCode}>Try again</Button>
+                  </div>
+                ) : !code ? (
+                  <p role="status" className="text-sm text-muted-foreground">Loading code...</p>
+                ) : (
+                  <Tabs key={file.path} defaultValue="original">
+                    <TabsList className="bg-secondary/30">
+                      <TabsTrigger value="original">Original</TabsTrigger>
+                      <TabsTrigger value="suggested">Suggested edits</TabsTrigger>
+                      {hasEdits && <TabsTrigger value="changed">What changed</TabsTrigger>}
+                    </TabsList>
+                    <TabsContent value="original" className="min-w-0">
+                      <div className="bg-background border border-border/50 rounded-lg overflow-x-auto overflow-y-auto max-h-[600px] py-4 shadow-inner">
+                        <CodeViewer code={code.original_code} />
+                      </div>
                     </TabsContent>
-                  )}
-                </Tabs>
+                    <TabsContent value="suggested" className="min-w-0">
+                      <SuggestedEditsPane
+                        improvedCode={code.improved_code}
+                        originalCode={code.original_code}
+                        changes={code.refactorChanges ?? []}
+                        language={file.language}
+                      />
+                    </TabsContent>
+                    {hasEdits && (
+                      <TabsContent value="changed" className="min-w-0">
+                        <WhatChangedPane changes={code.refactorChanges ?? []} patch={code.patch} />
+                      </TabsContent>
+                    )}
+                  </Tabs>
+                )}
               </CardContent>
             </Card>
           </div>

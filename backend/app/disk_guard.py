@@ -18,17 +18,22 @@
 # celery_app.py reads at import time and is correspondingly painful to test):
 #   MAX_CACHE_MB   Combined ceiling across both caches. Default 5120.
 #   MAX_REPO_MB    Ceiling on a single cloned repository. Default 1024.
+#   MAX_FILE_CACHE_MB   Ceiling on the per-file review cache. Default 512.
 
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
+from backend.app.git_client import GIT, MAX_STDERR, git_env
+
 DEFAULT_MAX_CACHE_MB = 5120
 DEFAULT_MAX_REPO_MB = 1024
+DEFAULT_MAX_FILE_CACHE_MB = 512
 
 
 def _int_env(name, default):
@@ -49,6 +54,10 @@ def max_cache_mb():
 
 def max_repo_mb():
     return _int_env("MAX_REPO_MB", DEFAULT_MAX_REPO_MB)
+
+
+def max_file_cache_mb():
+    return _int_env("MAX_FILE_CACHE_MB", DEFAULT_MAX_FILE_CACHE_MB)
 
 
 def force_rmtree(path, attempts=10, delay=0.2):
@@ -232,6 +241,37 @@ def evict_caches(clone_cache, prior_cache, max_mb=None, keep=None):
     return evicted
 
 
+def evict_files(directory, max_mb=None):
+    """Delete the oldest .json files directly inside `directory` until it fits.
+
+    Subdirectories are left alone: the prior-scan store lives in one and has
+    its own rule above. Returns how many files were deleted.
+    """
+    limit_bytes = (max_mb if max_mb is not None else max_file_cache_mb()) * 1024 * 1024
+    entries = []
+    try:
+        with os.scandir(directory) as listing:
+            for entry in listing:
+                if entry.name.endswith(".json") and entry.is_file(follow_symlinks=False):
+                    info = entry.stat(follow_symlinks=False)
+                    entries.append((info.st_mtime, info.st_size, entry.path))
+    except OSError:
+        return 0
+
+    total = sum(size for _mtime, size, _path in entries)
+    deleted = 0
+    for _mtime, size, path in sorted(entries):
+        if total <= limit_bytes:
+            break
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+        total -= size
+        deleted += 1
+    return deleted
+
+
 # ----------------------------------------------------------
 # Clone size watchdog
 # ----------------------------------------------------------
@@ -243,7 +283,7 @@ def evict_caches(clone_cache, prior_cache, max_mb=None, keep=None):
 # because by then the disk has already absorbed the whole repository — that
 # bounds the cache, not the peak.
 
-GIT_CLONE_BASE = ["git", "-c", "http.postBuffer=524288000", "clone",
+GIT_CLONE_BASE = [*GIT, "-c", "http.postBuffer=524288000", "clone",
                   "--single-branch"]
 
 
@@ -258,6 +298,13 @@ class RepoTooLargeError(RuntimeError):
         self.limit_mb = limit_mb
 
 
+def _tail(stream):
+    """The last MAX_STDERR characters written to a temporary file."""
+    size = stream.seek(0, os.SEEK_END)
+    stream.seek(max(0, size - MAX_STDERR))
+    return stream.read().decode("utf-8", errors="replace")
+
+
 def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
                      command=None):
     """Clone `url` into `dest`, killing it if it grows past the cap.
@@ -270,9 +317,6 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
     `command` overrides the git argv and exists for tests; production callers
     leave it None.
     """
-    limit_mb = max_mb if max_mb is not None else max_repo_mb()
-    limit_bytes = limit_mb * 1024 * 1024
-
     # `git clone` parses a leading-dash argument as an option, and
     # --upload-pack=<cmd> executes <cmd>. api_guard.validate_repo_url already
     # requires an https:// URL on an allowlisted host, so this cannot be
@@ -287,7 +331,44 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         force_rmtree(dest)
 
     argv = command if command is not None else [*GIT_CLONE_BASE, "--", url, dest]
-    proc = subprocess.Popen(argv)
+    try:
+        _run_watched(argv, dest, max_mb, timeout, poll_seconds)
+    except subprocess.CalledProcessError:
+        # A half-written clone left in place is worse than absent: `git clone`
+        # refuses a non-empty destination, so the next scan would fail on it.
+        if os.path.exists(dest):
+            force_rmtree(dest)
+        raise
+
+
+def fetch_with_limit(repo_dir, *refspecs, max_mb=None, timeout=180, poll_seconds=2.0):
+    """`git fetch origin` in an existing clone, under the same size cap.
+
+    A failed fetch leaves the clone as it was. One that passes the cap or the
+    timeout deletes it.
+    """
+    _run_watched(
+        [*GIT, "-c", "http.postBuffer=524288000", "-C", repo_dir,
+         "fetch", "--no-auto-maintenance", "origin", *refspecs],
+        repo_dir, max_mb, timeout, poll_seconds)
+
+
+def reset_with_limit(repo_dir, ref, max_mb=None, timeout=60, poll_seconds=2.0):
+    """`git reset --hard`, under the same cap: a small, well compressed fetch
+    can unpack into a very large tree."""
+    _run_watched([*GIT, "-C", repo_dir, "reset", "--hard", "--quiet", ref],
+                 repo_dir, max_mb, timeout, poll_seconds)
+
+
+def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
+    """Run git, and kill it when `dest` grows past the cap or time runs out."""
+    limit_mb = max_mb if max_mb is not None else max_repo_mb()
+    limit_bytes = limit_mb * 1024 * 1024
+
+    # A file, not a pipe: nobody reads while git runs, and a full pipe would
+    # stop git until the timeout.
+    said = tempfile.TemporaryFile()
+    proc = subprocess.Popen(argv, env=git_env(), stderr=said)
 
     breach = {"size": None}
     done = threading.Event()
@@ -329,17 +410,18 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         raise RepoTooLargeError(breach["size"] / (1024 * 1024), limit_mb)
 
     if proc.returncode != 0:
-        # Clear the partial tree here too, so every failure path out of this
-        # function leaves no directory behind. A half-written clone left in
-        # place is worse than absent: `git clone` refuses a non-empty
-        # destination, so the next scan of this repo would fail on it.
-        if os.path.exists(dest):
-            force_rmtree(dest)
-        raise subprocess.CalledProcessError(proc.returncode, argv)
+        raise subprocess.CalledProcessError(
+            proc.returncode, argv, stderr=_tail(said))
 
     # The clone can finish inside one poll interval, so the cap is enforced
     # once more against the finished tree.
-    final = dir_size_bytes(dest)
-    if final > limit_bytes:
+    enforce_limit(dest, limit_mb)
+
+
+def enforce_limit(dest, max_mb=None):
+    """Delete `dest` and raise when it is over the cap. A fetch can grow it."""
+    limit_mb = max_mb if max_mb is not None else max_repo_mb()
+    size_mb = dir_size_bytes(dest) / (1024 * 1024)
+    if size_mb > limit_mb:
         force_rmtree(dest)
-        raise RepoTooLargeError(final / (1024 * 1024), limit_mb)
+        raise RepoTooLargeError(size_mb, limit_mb)

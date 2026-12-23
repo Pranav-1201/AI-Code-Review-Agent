@@ -1166,3 +1166,88 @@ below were made while building it (Claude Opus 5.6 session `8e63d526`).
 **Accepted cost.** Recall for unused imports went from 0.888 to 0.870. A missed
 unused import costs a reader nothing; a false one costs their trust. The
 accuracy job clones 14 repositories, so CI now depends on those staying public.
+
+## D40 — The settings page and the machine-learning code are removed
+
+**Date:** 2026-12-23 · **Decided by:** the Phase 3 plan, which Pranav set; the
+details were chosen while building it (Claude Opus 5.6 session `8e63d526`).
+
+**Decision.**
+
+- **`/settings` is gone**, page and endpoints. It was one set of switches shared
+  by everybody who could reach the server, and several were read by nothing.
+  The one that mattered is `MAX_SCAN_FILES`. What a visitor may choose
+  (explanation depth) belongs to a request, not to the server.
+- **Retrieval, CodeBERT and their packages are gone.** The scan loaded PyTorch
+  and a language model from the internet and threw the result away. Without them
+  every section of the click report is identical, a first scan went from 32.1 s
+  to 7.2 s, and memory after it from 556 MB to 113 MB.
+- **`python main.py` takes a path** and prints only the report's JSON.
+- `test_dependency_weight.py` fails when a declared package is not imported.
+
+## D41 — One scan at a time, from a queue with limits
+
+**Date:** 2026-12-23 · **Decided by:** Claude Opus 5.6 session `8e63d526`, within
+the Phase 3 scope.
+
+**Decision.**
+
+- **`POST /scan` never runs the scan.** Celery does, or one thread of the API
+  process when there is no broker.
+- **One scan at a time**, worker concurrency 1 included. Two scans of one
+  repository share a clone directory, and one scan already uses four processes.
+- **The same scan asked for twice is joined**, until it finishes.
+- **Limits are kept in the scan store**, not in the rate limiter: 50 new scans a
+  day and 3 unfinished ones per client, 20 waiting in total. The rate limiter's
+  window forgets a day's count, and a restart would clear it. Client addresses
+  are stored as they are, and deleted by the first scan or restart after 24
+  hours; a backup made before that has them. Per-user limits wait for accounts.
+- **A scan has 10 minutes.** Loops check the clock, the pool that parses files is
+  killed on time, and Celery ends the task 60 seconds later whatever it does.
+- **A repository over the file limit gets a partial report that says so**, with no
+  unused functions in it: the only caller may be in a file that was left out.
+- **A scan whose worker was killed expires**, or every later request for that
+  repository would join it.
+
+**Accepted cost.** Without a broker one endless step cannot be stopped from
+outside, so a server needs the worker. A second visitor waits for the first.
+
+## D42 — A small report, code on demand, and an end to what is kept
+
+**Date:** 2026-12-23 · **Decided by:** Claude Opus 5.6 session `8e63d526`, within
+the Phase 3 scope.
+
+**Decision.**
+
+- **Source code is not part of the report.** Each file's source, suggested
+  version, patch and edits are a compressed row of their own. click's report went
+  from 4,046 kB to 196 kB. The JSON export says that it has no source.
+- **Kept: 10 finished scans per repository and 200 in total**, 512 MB of per-file
+  cache, 100,000 votes.
+- **The cache key of a file's review includes its path and the explanation
+  depth.** Without the path, a file was reported under the path of another file
+  with the same content, even one from another repository.
+
+**Known and left for Phase 5.** A repository with thousands of near-identical
+files still has a large report. fastapi's is 8,399 kB (417 kB with the gzip that
+Caddy applies), mostly 20,292 pairs of duplicates stored both as a list and per
+file; django's is 3,920 kB. The page needs a summary there, not a smaller
+encoding.
+
+## D43 — A report names its commit, and the commit must belong to the repository
+
+**Date:** 2026-12-23 · **Decided by:** Claude Opus 5.6 session `8e63d526`, within
+the Phase 3 scope.
+
+**Decision.**
+
+- **Every report has the commit SHA and the time of the scan.**
+- **Only a full SHA can be asked for.** A branch name or a short SHA can mean
+  something else tomorrow.
+- **It must be on a branch or a tag.** A host serves the commits of every fork
+  through the parent's address, and a report on one would blame the parent for
+  code it never had. So the head of an open pull request is refused.
+- **Failures are a code and a sentence** (`scan_errors.py`). The exception, which
+  can hold a server path, goes to the log only.
+- **git runs with no stored credentials**, so a stranger's URL is never offered
+  the machine owner's login.

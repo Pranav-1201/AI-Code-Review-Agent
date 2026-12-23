@@ -49,7 +49,7 @@ def test_scan_task_defers_to_run_scan_pipeline(monkeypatch):
 
     captured = {}
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         captured.update(scan_id=scan_id, repo_url=repo_url, depth=explanation_depth)
         return {"ok": True}
 

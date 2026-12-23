@@ -17,7 +17,7 @@
 #     instructed to explain ONLY the supplied evidence and never
 #     to invent issues.
 #
-# Gating (mirrors the ENABLE_CODEBERT pattern):
+# Gating:
 #   * Off unless ENABLE_ANTHROPIC=true AND ANTHROPIC_API_KEY is set.
 #   * On failure/timeout/disabled it returns the caller's
 #     deterministic explanation verbatim (source="deterministic").

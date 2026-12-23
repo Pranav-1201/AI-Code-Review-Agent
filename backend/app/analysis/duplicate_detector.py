@@ -7,6 +7,8 @@ import hashlib
 from typing import List, Dict
 from collections import defaultdict
 
+from backend.app import scan_deadline
+
 
 import re
 
@@ -163,6 +165,9 @@ def detect_duplicates(files: List[Dict], min_block_size: int = 6) -> List[Dict]:
 
         if len(file_names) < 2:
             continue
+
+        # A block in every file of a large repository means millions of pairs.
+        scan_deadline.check()
 
         # Count shared blocks between each pair
         for i in range(len(file_names)):

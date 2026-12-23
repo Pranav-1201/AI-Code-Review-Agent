@@ -159,7 +159,6 @@ Available pages include:
 * Visualizations
 * Scan History
 * Export Report
-* Settings
 
 This allows developers to explore their repository from **multiple analytical perspectives**.
 
@@ -180,8 +179,7 @@ Repository Scanner
 │   ├── AST Parser
 │   ├── Call Graph Builder
 │   ├── Complexity Analyzer
-│   ├── Dead Code Detector
-│   └── Code Smell Detector
+│   └── Dead Code Detector
 │
 ├── Repository Intelligence
 │   ├── Dependency Analyzer
@@ -191,10 +189,9 @@ Repository Scanner
 ├── Heuristic Refactor Engine   (deterministic transforms + suggestions)
 │
 ├── Explanation Engine          (optional Anthropic LLM, gated; grounded)
-│   └── RAG Retrieval           (FAISS)
 │
 ↓
-Review Report Generator
+Repository Review Engine    (assembles the report)
 ↓
 Frontend Visualization
 ```
@@ -208,7 +205,6 @@ Frontend Visualization
 * Python
 * FastAPI
 * AST-based static analysis
-* FAISS / vector retrieval
 * SQLite database
 
 ## Frontend
@@ -218,12 +214,10 @@ Frontend Visualization
 * Vite
 * TailwindCSS
 
-## AI & Analysis
+## Analysis
 
-* Transformers
-* Sentence Transformers
-* Retrieval-Augmented Generation
-* Static code analysis modules
+* Python `ast` and tree-sitter, deterministic
+* Anthropic API for prose explanations only, off by default
 
 ---
 
@@ -239,13 +233,12 @@ AI-Code-Review-Agent
 │   │   │   ├── dependency_analyzer.py
 │   │   │   ├── duplicate_detector.py
 │   │   │   ├── dead_code_detector.py
-│   │   │   └── refactoring_engine.py
+│   │   │   └── heuristic_refactor_engine.py
 │   │   │
 │   │   ├── services
 │   │   │   ├── repo_analyzer.py
 │   │   │   ├── security_analyzer.py
 │   │   │   ├── scan_manager.py
-│   │   │   ├── report_generator.py
 │   │   │   └── repository_review_engine.py
 │   │   │
 │   │   └── routes
@@ -255,10 +248,6 @@ AI-Code-Review-Agent
 │   │   ├── components
 │   │   ├── pages
 │   │   └── lib
-│
-├── rag
-│   ├── vector_store.py
-│   └── ingest.py
 │
 ├── main.py
 ├── requirements.txt

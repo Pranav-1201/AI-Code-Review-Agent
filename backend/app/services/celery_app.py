@@ -13,9 +13,8 @@
 #   CELERY_RESULT_BACKEND  e.g. redis://redis:6379/1   (optional)
 #
 # When CELERY_BROKER_URL is UNSET (the test suite, CI, a bare local run) the
-# app falls back to EAGER mode: .delay() runs the task synchronously in-process,
-# so every existing route/test keeps working with no broker present. Real async
-# dispatch happens only when a broker URL is configured. Native-Windows-without-
+# app is in EAGER mode, and scan_queue.py runs scans on a thread of the API
+# process instead of calling .delay(), which would block the request. Native-Windows-without-
 # Docker is deliberately not a supported *async* path — see DEPLOYMENT.md.
 #
 # Scan STATE (progress + final result) is not carried over Celery's result
@@ -74,14 +73,15 @@ def _recover_on_worker_ready(**_kwargs):
     """
     from backend.app import observability
     observability.configure_logging()
+    logger = observability.get_logger("etproject.worker")
     observability.init_sentry()
 
     # Imported lazily so importing this module never drags in the scan store.
     from backend.app.services.scan_manager import recover_interrupted_scans
 
     try:
-        recovered = recover_interrupted_scans()
+        recovered = recover_interrupted_scans(include_queued=False)
         if recovered:
-            print(f"[worker] recovered {recovered} interrupted scan(s) from a previous run")
-    except Exception as e:  # never block the worker from coming up
-        print(f"[worker] scan recovery skipped: {e!r}")
+            logger.info("recovered %d interrupted scan(s) from a previous run", recovered)
+    except Exception:  # never block the worker from coming up
+        logger.exception("scan recovery skipped")

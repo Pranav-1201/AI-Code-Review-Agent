@@ -22,10 +22,7 @@ certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
-    #   requests
     #   sentry-sdk
-charset-normalizer==3.4.9
-    # via requests
 click==8.4.2
     # via
     #   celery
@@ -43,7 +40,6 @@ colorama==0.4.6
     # via
     #   click
     #   pytest
-    #   tqdm
 fastapi==0.141.1
     # via -r requirements.txt
 gitdb==4.0.12
@@ -62,32 +58,15 @@ idna==3.18
     # via
     #   anyio
     #   httpx
-    #   requests
 iniconfig==2.3.0
     # via pytest
-joblib==1.5.3
-    # via scikit-learn
 kombu==5.6.2
     # via celery
-markdown-it-py==4.2.0
-    # via rich
-mdurl==0.1.2
-    # via markdown-it-py
-narwhals==2.24.0
-    # via scikit-learn
-numpy==2.4.6
-    # via
-    #   -r requirements.txt
-    #   pandas
-    #   scikit-learn
-    #   scipy
 packaging==26.3
     # via
     #   -r requirements.txt
     #   kombu
     #   pytest
-pandas==3.0.5
-    # via -r requirements.txt
 pluggy==1.6.0
     # via pytest
 prompt-toolkit==3.0.53
@@ -99,31 +78,15 @@ pydantic==2.13.4
 pydantic-core==2.46.4
     # via pydantic
 pygments==2.20.0
-    # via
-    #   pytest
-    #   rich
+    # via pytest
 pytest==9.1.1
     # via -r requirements.txt
 python-dateutil==2.9.0.post0
-    # via
-    #   celery
-    #   pandas
-python-dotenv==1.2.2
-    # via -r requirements.txt
-python-multipart==0.0.32
-    # via -r requirements.txt
+    # via celery
 redis==6.4.0
     # via
     #   -r requirements.txt
     #   kombu
-requests==2.34.2
-    # via -r requirements.txt
-rich==15.0.0
-    # via -r requirements.txt
-scikit-learn==1.9.0
-    # via -r requirements.txt
-scipy==1.17.1
-    # via scikit-learn
 sentry-sdk==2.68.0
     # via -r requirements.txt
 six==1.17.0
@@ -132,10 +95,6 @@ smmap==5.0.3
     # via gitdb
 starlette==1.6.0
     # via fastapi
-threadpoolctl==3.6.0
-    # via scikit-learn
-tqdm==4.70.0
-    # via -r requirements.txt
 tree-sitter==0.26.0
     # via -r requirements.txt
 tree-sitter-javascript==0.25.0
@@ -157,14 +116,11 @@ typing-inspection==0.4.2
 tzdata==2026.3
     # via
     #   kombu
-    #   pandas
     #   tzlocal
 tzlocal==5.4.4
     # via celery
 urllib3==2.8.1
-    # via
-    #   requests
-    #   sentry-sdk
+    # via sentry-sdk
 uvicorn==0.52.1
     # via -r requirements.txt
 vine==5.1.0

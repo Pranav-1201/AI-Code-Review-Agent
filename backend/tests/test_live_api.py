@@ -27,6 +27,9 @@ os.environ.pop("ENABLE_ANTHROPIC", None)
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
 
+from backend.tests.test_api_security import run_queue_after_post
+
+
 @pytest.fixture()
 def client(tmp_path):
     """TestClient bound to an isolated temp DB so the precision math is clean.
@@ -44,6 +47,7 @@ def client(tmp_path):
     connection.init_db()
     try:
         with TestClient(main.app) as c:
+            run_queue_after_post(c)
             yield c, main
     finally:
         connection.DB_PATH = original
@@ -65,11 +69,10 @@ def test_feedback_roundtrip_and_precision(client):
                json={"review_id": 1, "finding_key": "a.py:2:pickle", "vote": "down"})
     assert r.json()["precision"] == {"up": 3, "down": 1, "total": 4, "precision": 0.75}
 
-    # Invalid vote must return an error object, never a 500.
+    # An invalid vote is the caller's error, never a 500.
     r = c.post("/feedback",
                json={"review_id": 1, "finding_key": "x", "vote": "meh"})
-    assert r.status_code == 200
-    assert r.json()["status"] == "error"
+    assert r.status_code == 422
 
     # Persisted and read back.
     assert c.get("/feedback/precision").json() == {
@@ -87,7 +90,7 @@ def test_scan_threads_explanation_depth(client):
 
     captured = {}
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         captured["scan_id"] = scan_id
         captured["repo_url"] = repo_url
         captured["depth"] = explanation_depth
@@ -111,7 +114,7 @@ def test_scan_explanation_depth_defaults_to_senior(client):
     c, main = client
     captured = {}
 
-    def fake_pipeline(scan_id, repo_url, explanation_depth="senior"):
+    def fake_pipeline(scan_id, repo_url, explanation_depth="senior", commit=None):
         captured["depth"] = explanation_depth
 
     original = main.run_scan_pipeline

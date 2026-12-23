@@ -1,4 +1,4 @@
-import type { WireReport, WireFile, WireScanRow, WireScanStatus, WireSettings } from "./wire-types";
+import type { WireReport, WireFile, WireFileCode, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
 
@@ -32,7 +32,9 @@ export function resolveApiKey(): string {
   return import.meta.env.VITE_API_KEY ?? "";
 }
 
-const SCAN_TIMEOUT_MS = 5 * 60 * 1000; // total scan deadline
+// Longer than the server's own limit for a scan (SCAN_TIMEOUT_SECONDS, default
+// 10 minutes), so the server's explanation arrives before this gives up.
+const SCAN_TIMEOUT_MS = 12 * 60 * 1000;
 const POLL_REQUEST_TIMEOUT_MS = 15_000;  // per-request timeout (15s)
 
 // Every request goes through this so a newly added call cannot forget the key.
@@ -57,27 +59,27 @@ async function extractErrorMessage(response: Response): Promise<string> {
   if (response.status === 401) {
     return "Unauthorized — this page sent no valid API key. On a server, API_KEY must reach the web container (DEPLOYMENT.md).";
   }
-  if (response.status === 429) {
-    const retry = response.headers.get("Retry-After");
-    return `Rate limited — too many requests${retry ? `, retry in ${retry}s` : ""}.`;
-  }
   try {
     const body = await response.json();
-    return body?.detail || body?.message || body?.error || `HTTP ${response.status}`;
+    // FastAPI reports a rejected field as a list of { loc, msg }.
+    const detail = Array.isArray(body?.detail)
+      ? body.detail.map((d: { msg?: string }) => d?.msg).filter(Boolean).join("; ")
+      : body?.detail;
+    return detail || body?.message || body?.error || `HTTP ${response.status}`;
   } catch {
     return `HTTP ${response.status} ${response.statusText}`;
   }
 }
 
 // Start Scan
-export async function startScan(repoUrl: string): Promise<string> {
+export async function startScan(repoUrl: string, commit?: string): Promise<string> {
   let response: Response;
 
   try {
     response = await fetch(`${API_BASE}/scan`, {
       method: "POST",
       headers: apiHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ repo_path: repoUrl }),
+      body: JSON.stringify({ repo_path: repoUrl, commit: commit || undefined }),
     });
   } catch (networkErr) {
     // Server not reachable at all
@@ -132,26 +134,40 @@ export async function getScanStatus(scanId: string): Promise<WireScanStatus> {
   return response.json();
 }
 
-// Poll a scan to completion against a total deadline. Shared by the SSE
-// fallback and the legacy startAndPollScan wrapper.
+// Time a scan may run before the page gives up. Waiting in the queue does not
+// count: the scan has not started, and the page shows its place in the queue.
+function scanClock() {
+  let startedAt = Date.now();
+  return {
+    see(status: WireScanStatus) {
+      if (status.status === "queued") startedAt = Date.now();
+    },
+    remaining: () => startedAt + SCAN_TIMEOUT_MS - Date.now(),
+  };
+}
+
+const timedOut = () => new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 60_000} minutes`);
+
+// Poll a scan to completion. Shared by the SSE fallback and the legacy
+// startAndPollScan wrapper.
 async function pollScanResult(
   scanId: string,
   onProgress?: (status: WireScanStatus) => void,
-  deadline: number = Date.now() + SCAN_TIMEOUT_MS
+  clock = scanClock()
 ) {
   while (true) {
-    if (Date.now() > deadline) {
-      throw new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 60_000} minutes`);
-    }
-
     const status = await getScanStatus(scanId);
+    clock.see(status);
+    if (clock.remaining() <= 0 && status.status !== "complete" && status.status !== "error") {
+      throw timedOut();
+    }
 
     if (onProgress) onProgress(status);
 
     if (status.status === "complete") return status.result;
 
     if (status.status === "error") {
-      throw new Error(`Scan failed on backend: ${status.error ?? "unknown reason"}`);
+      throw new Error(status.error ?? "The scan failed for an unknown reason.");
     }
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -178,28 +194,28 @@ function streamScanResult(
   scanId: string,
   onProgress?: (status: WireScanStatus) => void
 ): Promise<ScanResult> {
-  const deadline = Date.now() + SCAN_TIMEOUT_MS;
+  const clock = scanClock();
 
   // No EventSource (very old runtime / SSR) → poll.
   if (typeof EventSource === "undefined") {
-    return pollScanResult(scanId, onProgress, deadline);
+    return pollScanResult(scanId, onProgress, clock);
   }
 
   return new Promise((resolve, reject) => {
     const es = new EventSource(streamUrl(scanId));
     let settled = false;
 
-    const deadlineTimer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      es.close();
-      reject(new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 60_000} minutes`));
-    }, SCAN_TIMEOUT_MS);
+    // The server sends a frame only when something changes, so a scan can wait
+    // in one place for a long time without one.
+    let waiting = false;
+    const deadlineTimer = setInterval(() => {
+      if (!waiting && clock.remaining() <= 0) settle(() => reject(timedOut()));
+    }, 1000);
 
     const settle = (fn: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(deadlineTimer);
+      clearInterval(deadlineTimer);
       es.close();
       fn();
     };
@@ -212,13 +228,18 @@ function streamScanResult(
         return; // ignore an unparsable frame
       }
 
+      // Leaving the queue starts the clock.
+      if (waiting) clock.see({ ...status, status: "queued" });
+      clock.see(status);
+      waiting = status.status === "queued";
+
       if (onProgress) onProgress(status);
 
       if (status.status === "complete") {
         settle(() => resolve(status.result));
       } else if (status.status === "error") {
         settle(() =>
-          reject(new Error(`Scan failed on backend: ${status.error ?? "unknown reason"}`))
+          reject(new Error(status.error ?? "The scan failed for an unknown reason."))
         );
       }
     };
@@ -229,11 +250,8 @@ function streamScanResult(
       // but we close it and fall back to polling from the same scan_id —
       // idempotent, it just reads state. A benign post-close error that fires
       // after a terminal frame is ignored because `settled` is already true.
-      if (settled) return;
-      settled = true;
-      clearTimeout(deadlineTimer);
-      es.close();
-      pollScanResult(scanId, onProgress, deadline).then(resolve, reject);
+      if (waiting) clock.see({ status: "queued", progress: 0 });
+      settle(() => pollScanResult(scanId, onProgress, clock).then(resolve, reject));
     };
   });
 }
@@ -241,10 +259,21 @@ function streamScanResult(
 // Start Scan AND stream progress to completion (SSE, with polling fallback).
 export async function startAndStreamScan(
   repoPath: string,
-  onProgress?: (status: WireScanStatus) => void
+  onProgress?: (status: WireScanStatus) => void,
+  commit?: string
 ) {
-  const scanId = await startScan(repoPath);
-  return streamScanResult(scanId, onProgress);
+  const scanId = await startScan(repoPath, commit);
+  return { scanId, result: await streamScanResult(scanId, onProgress) };
+}
+
+// One file's source and suggested edits. The report leaves them out.
+export async function getFileCode(scanId: string, path: string, signal?: AbortSignal): Promise<WireFileCode> {
+  const response = await fetch(
+    `${API_BASE}/scan/${encodeURIComponent(scanId)}/file?path=${encodeURIComponent(path)}`,
+    { headers: apiHeaders(), signal },
+  );
+  if (!response.ok) throw new Error(await extractErrorMessage(response));
+  return response.json();
 }
 
 // List past completed scans (persisted history — survives a page reload).
@@ -261,39 +290,3 @@ export async function listScans(): Promise<WireScanRow[]> {
   return Array.isArray(data) ? data : (data.scans || []);
 }
 
-// Settings. These lived as raw fetch("http://localhost:8000/...") calls inside
-// Settings.tsx, which meant they were invisible to the API_BASE / API key
-// wiring and 401'd the moment auth was switched on. Routed through here so the
-// trust boundary has exactly one crossing point on the client side too.
-export async function getSettings(): Promise<WireSettings> {
-  const response = await fetch(`${API_BASE}/settings`, { headers: apiHeaders() });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}
-
-export async function saveSettings(
-  settings: WireSettings
-): Promise<{ status: string; settings: WireSettings }> {
-  const response = await fetch(`${API_BASE}/settings`, {
-    method: "POST",
-    headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(settings),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to save settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}
-
-export async function resetSettings(): Promise<{ status: string; settings: WireSettings }> {
-  const response = await fetch(`${API_BASE}/settings/reset`, {
-    method: "POST",
-    headers: apiHeaders(),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to reset settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}

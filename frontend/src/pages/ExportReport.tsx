@@ -25,6 +25,7 @@ export default function ExportReport() {
     const lines = [
       `AI Code Review Report — ${currentReport.repoName}`,
       `Repository: ${currentReport.repoUrl}`,
+      ...(currentReport.commitSha ? [`Commit: ${currentReport.commitSha}`] : []),
       `Date: ${new Date(currentReport.timestamp).toLocaleString()}`,
       `Health Score: ${currentReport.summary.healthScore}/100`,
       `Files Analyzed: ${currentReport.summary.files}`,
@@ -74,7 +75,7 @@ export default function ExportReport() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground mb-4">Full structured data including all metrics, issues, and suggestions.</p>
+            <p className="text-sm text-muted-foreground mb-4">Every metric, issue and suggestion as structured data. Source code is not included.</p>
             <Button onClick={exportJSON} className="w-full gap-2">
               <Download className="w-4 h-4" />
               Download JSON

@@ -15,19 +15,29 @@ import hashlib
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request
+from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import api_guard
 from backend.app import disk_guard
 from backend.app import observability
+from backend.app import scan_deadline
+from backend.app.git_client import run_git
+from backend.app.scan_errors import ScanError, classify
 
 from backend.app.services.scan_manager import (
-    create_scan,
+    DailyLimitReached,
+    QueueFull,
+    TooManyActive,
+    admit_scan,
     update_scan,
     complete_scan,
+    get_file_code,
     get_scan,
     list_scans,
     recover_interrupted_scans,
@@ -39,18 +49,16 @@ from backend.app.analysis.call_graph import build_call_graph
 from backend.app.services.repo_analyzer import (
     analyze_repository,
     describe_unsupported,
+    list_source_files,
     UnsupportedRepositoryError,
 )
-from backend.app.services import incremental
-from backend.app.services.settings_manager import load_settings, save_settings, reset_settings
+from backend.app.services import cache_manager, incremental
 from backend.database.review_repository import record_feedback, get_precision_estimate
 
-# Real job queue (Phase 6 / Chunk 5). run_scan_task.delay() enqueues a scan onto
-# the Celery broker for a separate worker; with no CELERY_BROKER_URL configured
-# it runs eagerly in-process (see celery_app.py), so this import is safe with or
-# without a broker present.
+# scan_queue hands a scan to the Celery worker, or to a thread of this process
+# when no CELERY_BROKER_URL is configured.
+from backend.app.services import scan_queue
 from backend.app.services.celery_app import celery_app
-from backend.app.services.tasks import run_scan_task
 
 # Structured logging is configured before anything else so startup records
 # are formatted too.
@@ -79,9 +87,9 @@ async def lifespan(app: FastAPI):
         try:
             recovered = recover_interrupted_scans()
             if recovered:
-                print(f"[startup] recovered {recovered} interrupted scan(s) from a previous run")
-        except Exception as e:  # never block startup on recovery
-            print(f"[startup] scan recovery skipped: {e!r}")
+                logger.info("recovered %d interrupted scan(s) from a previous run", recovered)
+        except Exception:  # never block startup on recovery
+            logger.exception("scan recovery skipped")
     yield
 
 
@@ -97,9 +105,10 @@ app = FastAPI(
 # ----------------------------------------------------------
 #
 # ORDER MATTERS. Starlette runs the LAST-added middleware outermost, so CORS is
-# registered after auth on purpose: a 401 still comes back with CORS headers,
-# which is what lets the browser surface "unauthorized" instead of an opaque
-# network error.
+# registered after auth and the size limit on purpose: a 401 or a 413 still
+# comes back with CORS headers, which is what lets the browser surface the
+# reason instead of an opaque network error. The security headers go on last,
+# so that every response has them.
 
 
 @app.middleware("http")
@@ -132,6 +141,8 @@ async def require_api_key(request: Request, call_next):
     return await call_next(request)
 
 
+app.add_middleware(api_guard.BodySizeLimit)
+
 # Unlike the auth check above, this reads ALLOWED_ORIGINS exactly ONCE, at
 # import: CORSMiddleware wants a fixed origin list at construction time. Changing
 # the variable therefore needs a process restart, and monkeypatching it inside a
@@ -147,6 +158,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key"],
 )
+app.add_middleware(api_guard.SecurityHeaders)
 
 
 # ----------------------------------------------------------
@@ -155,13 +167,17 @@ app.add_middleware(
 
 class RepoRequest(BaseModel):
     repo_path: str
-    explanation_depth: str = "senior"   # PHASE 5: junior | senior
+    explanation_depth: Literal["junior", "senior"] = "senior"
+    # A full commit SHA. Short ones and branch names are refused, because they
+    # can mean something else tomorrow.
+    commit: Optional[str] = Field(default=None, pattern=r"^[0-9a-fA-F]{40}$")
 
 
 class FeedbackRequest(BaseModel):
-    review_id: int
-    finding_key: str        # identifies the finding, e.g. "file.py:42:eval"
-    vote: str               # "up" (true positive) | "down" (false positive)
+    review_id: int = Field(ge=0, lt=2 ** 63)
+    # Identifies the finding, e.g. "file.py:42:eval".
+    finding_key: str = Field(min_length=1, max_length=500)
+    vote: Literal["up", "down"]     # true positive | false positive
 
 
 # ----------------------------------------------------------
@@ -175,14 +191,18 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
         update_scan(scan_id, "analyzing", 20,
                     stage="discovery", stage_detail="Scanning repository files...")
 
-    print("Starting repository analysis...")
-
     # PHASE 6 (Chunk 5): when since_sha + prior_files are supplied, the engine
     # re-analyzes only git-diff-changed files and reuses the rest.
-    files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files)
+    # The file limit applies before the work, not after it.
+    paths = list_source_files(repo_path)
+    max_files = api_guard.max_scan_files()
+    files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files,
+                               file_paths=paths[:max_files],
+                               partial=len(paths) > max_files)
 
-    print("Scanning repository at:", repo_path)
-    print("Files found:", len(files))
+    scan_deadline.check()
+    logger.info("read %d files, %d over the limit", len(files),
+                max(0, len(paths) - max_files))
 
     # B6: a repository we cannot read must say so, not score itself.
     # Without this the pipeline ran to completion on zero files and reported
@@ -198,24 +218,18 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
                     stage="discovery", stage_detail=f"Found {len(files)} files",
                     total_files=len(files))
 
-    # Prevent extremely large repos
-    settings = load_settings()
-    max_files = settings.get("analysis", {}).get("max_files", 2000)
-    if len(files) > max_files:
-        files = files[:max_files]
-
     if scan_id:
         update_scan(scan_id, "analyzing", 35,
                     stage="dependencies", stage_detail="Building dependency graph...")
 
     dependency_graph = build_dependency_graph(files)
+    scan_deadline.check()
     call_graph = build_call_graph(files)
+    scan_deadline.check()
 
     if scan_id:
         update_scan(scan_id, "analyzing", 40,
                     stage="analysis", stage_detail="Running AI code review...")
-
-    print("Running AI repository review...")
 
     engine = RepositoryReviewEngine()
     result = engine.review_repository(repo_path, files, explanation_depth=explanation_depth)
@@ -230,6 +244,8 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
         "insights": result.get("insights", {}),
         "dependency_graph": dependency_graph,
         "call_graph": dict(call_graph),
+        # Above MAX_SCAN_FILES. The report must say that it is partial.
+        "files_over_limit": max(0, len(paths) - max_files),
         # Internal: raw per-file analysis for the incremental prior-store.
         # run_scan_pipeline pops this before persisting the scan result.
         "_files_data": files,
@@ -276,13 +292,35 @@ def _usable_cached_clone(repo_dir: str) -> bool:
     return probe.returncode == 0
 
 
-def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior"):
+def _checkout_commit(repo_dir: str, commit: str) -> None:
+    """Check out a commit that is on a branch or a tag of this repository.
 
-    with observability.scan_context(scan_id):
-        _run_scan_pipeline(scan_id, repo_url, explanation_depth)
+    Fetching the SHA by name would be cheaper, but a host also serves the
+    commits of every fork through the parent's URL. A report would then blame
+    the parent for code that was never in it.
+    """
+    disk_guard.fetch_with_limit(
+        repo_dir, "--prune", "--tags", "--force", "+refs/heads/*:refs/remotes/origin/*")
+    try:
+        holders = run_git(repo_dir, "for-each-ref", "--count=1", "--contains", commit,
+                          "refs/remotes", "refs/tags", timeout=60)
+    except subprocess.CalledProcessError:   # git does not know the commit
+        holders = ""
+    if not holders:
+        raise ScanError("commit_not_found",
+                        "No branch or tag of this repository has that commit.")
+    disk_guard.reset_with_limit(repo_dir, commit)
 
 
-def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
+def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior",
+                      commit: str = None):
+
+    with observability.scan_context(scan_id), scan_deadline.time_limit():
+        _run_scan_pipeline(scan_id, repo_url, explanation_depth, commit)
+
+
+def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
+                       commit: str = None):
 
     os.makedirs(CLONE_CACHE, exist_ok=True)
     repo_dir = os.path.join(CLONE_CACHE, hashlib.md5(repo_url.encode("utf-8")).hexdigest())
@@ -302,6 +340,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             incremental.CACHE_DIR,
             keep=os.path.basename(repo_dir),
         )
+        disk_guard.evict_files(cache_manager.CACHE_DIR)
     except Exception as e:
         logger.warning("cache eviction failed, continuing with the scan: %s", e)
 
@@ -317,15 +356,8 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             update_scan(scan_id, "cloning", 5, stage="cloning",
                         stage_detail="Refreshing repository (incremental)...")
             # Defect G: per-invocation config via `git -c`, never global.
-            subprocess.run(
-                ["git", "-C", repo_dir, "-c", "http.postBuffer=524288000",
-                 "fetch", "origin"],
-                check=True, timeout=180,
-            )
-            subprocess.run(
-                ["git", "-C", repo_dir, "reset", "--hard", "FETCH_HEAD"],
-                check=True, timeout=60,
-            )
+            disk_guard.fetch_with_limit(repo_dir)
+            disk_guard.reset_with_limit(repo_dir, "FETCH_HEAD")
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
         else:
@@ -338,6 +370,9 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             # ignore_errors=True call this replaces could leave the directory
             # behind and make the clone fail with exit 128.
             disk_guard.clone_with_limit(repo_url, repo_dir, timeout=300)
+
+        if commit:
+            _checkout_commit(repo_dir, commit)
 
         update_scan(scan_id, "analyzing", 15,
                     stage="cloning", stage_detail="Repository ready")
@@ -356,12 +391,17 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
         new_sha = incremental.head_sha(repo_dir)
         incremental.save_prior(repo_url, new_sha, files_data)
 
+        result["commit_sha"] = new_sha
+        result["scanned_at"] = datetime.now(timezone.utc).isoformat()
+
         complete_scan(scan_id, result)
 
     except Exception as e:
 
-        logger.exception("scan failed: %s", e)
-        complete_scan(scan_id, {"error": str(e)})
+        error = classify(e)
+        logger.exception("scan failed (%s): %s", error.code,
+                         getattr(e, "stderr", None) or e)
+        complete_scan(scan_id, error.as_result())
 
 
 # ----------------------------------------------------------
@@ -422,17 +462,37 @@ def start_scan(payload: RepoRequest, request: Request):
     except api_guard.RepoUrlError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    scan_id = create_scan(repo_url)
-
-    # Enqueue onto the Celery broker for a separate worker. With no broker
-    # configured this runs eagerly in-process (see celery_app.py), preserving
-    # the previous single-process behaviour. The task defers to
-    # run_scan_pipeline, so a monkeypatch of main.run_scan_pipeline is honoured.
-    run_scan_task.delay(
-        scan_id,
-        repo_url,
-        payload.explanation_depth,
-    )
+    commit = payload.commit.lower() if payload.commit else None
+    try:
+        scan_id, created = admit_scan(
+            repo_url, payload.explanation_depth, commit,
+            client=api_guard.client_identity(request),
+            daily_limit=api_guard.scans_per_day(),
+            max_active=api_guard.max_active_scans(),
+            max_queued=api_guard.max_queued_scans(),
+        )
+        if created:
+            scan_queue.submit(scan_id, repo_url, payload.explanation_depth, commit)
+    except DailyLimitReached as e:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You have started {api_guard.scans_per_day()} scans in the "
+                   "last 24 hours, which is the limit. Try again later.",
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except TooManyActive:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You already have {api_guard.max_active_scans()} scans waiting or "
+                   "running. Start another when one has finished.",
+            headers={"Retry-After": "60"},
+        )
+    except (QueueFull, scan_queue.QueueUnavailable):
+        raise HTTPException(
+            status_code=503,
+            detail="The server is busy. Try again in a few minutes.",
+            headers={"Retry-After": "120"},
+        )
 
     return {"scan_id": scan_id}
 
@@ -445,9 +505,21 @@ def scan_status(scan_id: str):
     scan = get_scan(scan_id)
 
     if not scan:
-        return {"error": "Scan not found"}
+        raise HTTPException(status_code=404, detail="Scan not found.")
 
     return scan
+
+
+# One file's code. The report leaves it out, because it is most of the size and
+# the page shows one file at a time. The path is looked up in the scan's stored
+# rows; it is never opened on disk.
+
+@app.get("/scan/{scan_id}/file")
+def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
+    code = get_file_code(scan_id, path)
+    if code is None:
+        raise HTTPException(status_code=404, detail="File not found in this scan.")
+    return code
 
 
 # Live Scan Progress via Server-Sent Events (Chunk 6 / Item E)
@@ -467,7 +539,7 @@ def scan_status(scan_id: str):
 
 _SSE_POLL_INTERVAL = 0.5       # seconds between server-side store reads
 _SSE_HEARTBEAT_EVERY = 15.0    # seconds; comment ping keeps intermediaries open
-_SSE_MAX_DURATION = 6 * 60     # hard cap so a hung scan can't hold a socket open
+_SSE_MAX_DURATION = 15 * 60    # hard cap so a hung scan can't hold a socket open
 
 
 def _sse_frame(payload: dict) -> str:
@@ -485,6 +557,7 @@ def _progress_signature(scan: dict) -> tuple:
         scan.get("stage_detail"),
         scan.get("files_processed"),
         scan.get("total_files"),
+        scan.get("queue_position"),
     )
 
 
@@ -520,10 +593,8 @@ async def _scan_event_stream(scan_id: str, request: Request):
 
         now = loop.time()
         if now - started > _SSE_MAX_DURATION:
-            yield _sse_frame({
-                "status": "error",
-                "error": "Live progress stream exceeded its time limit",
-            })
+            # The scan may still be waiting or running, so this is not an error.
+            # The client falls back to polling when the stream closes.
             return
 
         # Heartbeat comment during long silent stages so proxies keep the
@@ -552,29 +623,8 @@ async def scan_status_stream(scan_id: str, request: Request):
 # frontend history survives a page reload instead of living only in memory.
 
 @app.get("/scans")
-def scan_history(limit: int = 50):
+def scan_history(limit: int = Query(50, ge=1, le=100)):
     return {"scans": list_scans(limit)}
-
-
-# ----------------------------------------------------------
-# Settings API
-# ----------------------------------------------------------
-
-@app.get("/settings")
-def get_settings():
-    return load_settings()
-
-
-@app.post("/settings")
-def update_settings(settings: dict):
-    saved = save_settings(settings)
-    return {"status": "saved", "settings": saved}
-
-
-@app.post("/settings/reset")
-def reset_all_settings():
-    defaults = reset_settings()
-    return {"status": "reset", "settings": defaults}
 
 
 # ----------------------------------------------------------
@@ -594,12 +644,9 @@ def submit_feedback(feedback: FeedbackRequest, request: Request):
             headers={"Retry-After": str(retry_after)},
         )
 
-    try:
-        feedback_id = record_feedback(
-            feedback.review_id, feedback.finding_key, feedback.vote
-        )
-    except ValueError as e:
-        return {"status": "error", "detail": str(e)}
+    feedback_id = record_feedback(
+        feedback.review_id, feedback.finding_key, feedback.vote
+    )
     return {"status": "recorded", "feedback_id": feedback_id,
             "precision": get_precision_estimate()}
 
@@ -635,11 +682,9 @@ def feedback_precision():
 
 if __name__ == "__main__":
 
-    if len(sys.argv) > 1:
-        repo_path = sys.argv[1]
-    else:
-        repo_path = "rag/data"
+    if len(sys.argv) != 2:
+        sys.exit("usage: python main.py <path to a checked-out repository>")
 
-    result = run_pipeline(repo_path)
-
-    print(result)
+    report = run_pipeline(sys.argv[1])
+    report.pop("_files_data", None)
+    print(json.dumps(report, default=str))

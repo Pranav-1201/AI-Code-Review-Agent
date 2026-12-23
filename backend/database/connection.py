@@ -51,30 +51,6 @@ def init_db():
     cursor = conn.cursor()
 
     # ------------------------------------------------------
-    # Reviews Table
-    # ------------------------------------------------------
-
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS reviews (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_name TEXT,
-        commit_id TEXT,
-        score REAL,
-        summary TEXT,
-        report_json TEXT
-    )
-    """)
-
-    # ------------------------------------------------------
-    # Index for faster queries
-    # ------------------------------------------------------
-
-    cursor.execute("""
-    CREATE INDEX IF NOT EXISTS idx_repo_commit
-    ON reviews (repo_name, commit_id)
-    """)
-
-    # ------------------------------------------------------
     # Feedback Table (Phase 5)
     # Thumbs up/down on a specific finding. An up-vote marks a
     # true positive, a down-vote a false positive; the running
