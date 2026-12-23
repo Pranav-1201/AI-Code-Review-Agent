@@ -4,6 +4,7 @@
 # ==========================================================
 
 import ast
+import json
 import sys
 from typing import Dict, List, NamedTuple, Tuple
 
@@ -16,6 +17,7 @@ from backend.app.analysis.dependency_graph import build_dependency_graph
 from backend.app.analysis.duplicate_detector import detect_duplicates
 from backend.app.services.security_analyzer import detect_security_issues
 from backend.app.services.snippet import extract_snippet
+from backend.app.services import incremental
 from backend.app.services.cache_manager import CacheManager
 from backend.app.analysis.cohesion_analyzer import NO_SIZE_FLAG
 from backend.app.analysis.taint_analyzer import propagate_interprocedural_taint
@@ -170,6 +172,8 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     #   v3.7  Phase L  - dead_import/dead_function findings + file_type label
     #   v3.8  B2      - cyclomatic complexity counts comprehensions and
     #                   ternaries, and stops absorbing nested functions
+    #   From Phase 2 on the version is incremental.ANALYZER_VERSION, so one
+    #   bump invalidates this cache and the stored prior scan together.
     #
     # The cache key is (version, content, imports) — the file's ROLE was never
     # part of it, so two files with identical content and different roles
@@ -178,7 +182,12 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     # it unsound: a fixture whose content matches a production file would
     # serve the production result and leak its planted findings. Folding the
     # role into the version string fixes it without changing CacheManager.
-    _cache_version = f"v3.8|{file_role}|{file_data.get('file_type', 'production')}"
+    #
+    # The dead-code verdict is part of the key for the same reason. It depends
+    # on the file's name and on every OTHER file, neither of which is content.
+    dead_code_key = json.dumps(file_data.get("dead_code") or {}, sort_keys=True)
+    _cache_version = (f"{incremental.ANALYZER_VERSION}|{file_role}|"
+                      f"{file_data.get('file_type', 'production')}|{dead_code_key}")
     cached_result = _cache_manager.get(code, imports, version=_cache_version)
     if cached_result:
         return cached_result
@@ -400,7 +409,7 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
                 "file": file_path,
                 "type": "dead_function",
                 "severity": "low",
-                "message": f"Function `{name}` is never called",
+                "message": f"Function `{name}` is not referenced inside this repository",
                 "why_it_matters": (
                     "Unreachable code is still read, still maintained and "
                     "still reviewed. It is the cheapest thing in a codebase "

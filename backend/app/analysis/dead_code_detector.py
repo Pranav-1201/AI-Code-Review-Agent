@@ -39,7 +39,8 @@ class DeadCodeDetector:
     # File-Level Analysis
     # ======================================================
 
-    def analyze(self, code: str) -> Dict:
+    def analyze(self, code: str, file_path: str = "<file>") -> Dict:
+        """`file_path` decides whether the __init__ re-export rule applies."""
 
         try:
             tree = ast.parse(code)
@@ -92,8 +93,8 @@ class DeadCodeDetector:
         # Name ids, so `import numpy as np` reported "numpy" as unused
         # even when `np` was used. Delegate to call_graph, which keys
         # usage on the BOUND name (alias, else the import leaf).
-        edges = build_import_graph({"<file>": code}).get("<file>", [])
-        unused_edges = detect_unused_imports(tree, edges, "<file>")
+        edges = build_import_graph({file_path: code}).get(file_path, [])
+        unused_edges = detect_unused_imports(tree, edges, file_path)
         unused_imports = [e.importee for e in unused_edges]
 
         unused_variables = [v for v in assigned_vars if v not in used_names]
@@ -112,6 +113,7 @@ class DeadCodeDetector:
     def detect_repository_dead_functions(
         self,
         sources: Dict[str, str],
+        public_api: bool = False,
     ) -> Dict[str, List[str]]:
         """
         Identify functions defined in the repository but never used, using
@@ -123,6 +125,9 @@ class DeadCodeDetector:
         ----------
         sources : Dict[str, str]
             Mapping of file_path -> source code for the repository's code files.
+        public_api : bool
+            True for an installable package, whose public functions are called
+            from outside. Only underscore-prefixed names are then reported.
 
         Returns
         -------
@@ -132,7 +137,7 @@ class DeadCodeDetector:
             methods, dunders, and callback-referenced functions are NOT reported.
         """
         graph = build_interprocedural_graph(sources)
-        dead = find_dead_functions(graph)
+        dead = find_dead_functions(graph, public_api=public_api)
 
         module_to_paths: Dict[str, List[str]] = defaultdict(list)
         for path in sources:

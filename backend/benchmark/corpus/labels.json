@@ -101,5 +101,35 @@
       {"type": "command_injection", "file": "app.py", "line": 38, "why": "dynamic ARGUMENT to git, not a dynamic program - execve cannot start a new command (Phase G / S3)"},
       {"type": "command_injection", "file": "app.py", "line": 43, "why": "argv held in a singly-bound local variable (Phase G / S3)"}
     ]
+  },
+  "f10_package_imports": {
+    "expected": [
+      {"type": "dead_import", "file": "pkg/core.py", "name": "os.path"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "decimal.Decimal"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "xml.dom.minidom"}
+    ],
+    "decoys": [
+      {"type": "dead_import", "file": "pkg/__init__.py", "name": "pkg.core.Engine", "why": "re-export from a package __init__ (Phase 2 / C1)"},
+      {"type": "dead_import", "file": "pkg/__init__.py", "name": "pkg.core.start", "why": "re-export from a package __init__ (Phase 2 / C1)"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "__future__.annotations", "why": "a compiler directive, not a name to use (Phase 2 / C2)"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "collections.abc", "why": "`import a.b` binds `a`, and `a.b.C` uses it (Phase 2 / C2)"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "fractions.Fraction", "why": "used in a quoted annotation (Phase 2 / C2)"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "json.dumps", "why": "`import x as x` is the documented re-export form (Phase 2 / C2)"},
+      {"type": "dead_import", "file": "pkg/core.py", "name": "textwrap.dedent", "why": "listed in __all__ (Phase 2 / C2)"}
+    ]
+  },
+  "f11_library_functions": {
+    "expected": [
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_really_dead"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_also_dead"}
+    ],
+    "decoys": [
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "public_helper", "why": "public name of an installable package (Phase 2 / C3)"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_parse", "why": "override reached through the base class (Phase 2 / C3)"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_label", "why": "property, read and never called (Phase 2 / C3)"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_checkReadable", "why": "override of a stdlib base two levels up (Phase 2 / C3)"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_wrap_chunks", "why": "external base with the same name as the class (Phase 2 / C3)"},
+      {"type": "dead_function", "file": "src/lib/api.py", "name": "_on_result", "why": "registered by a decorator (Phase 2 / C3)"}
+    ]
   }
 }

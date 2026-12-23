@@ -5,6 +5,8 @@
 
 import os
 import ast
+import configparser
+import tomllib
 from pathlib import Path
 from collections import Counter
 from typing import List, Dict
@@ -343,6 +345,32 @@ def compute_doc_coverage(code: str, language: str) -> tuple[float, int]:
     return round((documented / total) * 100, 1), (total - documented)
 
 
+def is_installable_package(repo_path) -> bool:
+    """True when the repository root builds a package other people import.
+
+    `[project]` alone is not enough: applications use it for their dependency
+    list. A build system beside it is what makes the result installable.
+    """
+    root = Path(repo_path)
+    if (root / "setup.py").is_file():
+        return True
+
+    try:
+        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        named = "project" in data or "poetry" in data.get("tool", {})
+        if named and "build-system" in data:
+            return True
+    except (OSError, ValueError):
+        pass
+
+    config = configparser.ConfigParser(interpolation=None)
+    try:
+        config.read(root / "setup.cfg", encoding="utf-8")
+    except (configparser.Error, ValueError):
+        return False
+    return config.has_option("metadata", "name")
+
+
 # ----------------------------------------------------------
 # Worker Function
 # ----------------------------------------------------------
@@ -441,7 +469,7 @@ def _analyze_file_worker(args):
     # Dead code detection (Python only)
     dead_code = {"unused_imports": [], "unused_variables": []}
     if ext == ".py":
-        dead_code = dead_code_detector.analyze(code)
+        dead_code = dead_code_detector.analyze(code, str(path))
 
     # Complexity analysis (Python only)
     complexity_results = []
@@ -701,7 +729,8 @@ class RepoAnalyzer:
         # functions, with dynamic-dispatch and entrypoint awareness.
         code_files = [f for f in files_data if f.get("is_code", True)]
         sources = {f["file_path"]: f.get("content", "") for f in code_files}
-        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(sources)
+        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
+            sources, public_api=is_installable_package(repo_path))
 
         for file in code_files:
             file["dead_code"]["unused_functions"] = dead_by_path.get(file["file_path"], [])

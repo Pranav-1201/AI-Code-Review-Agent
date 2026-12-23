@@ -288,6 +288,54 @@ _SIDE_EFFECT_ENDINGS = (
 )
 
 
+def _string_type_names(tree: ast.AST) -> set:
+    """Names used inside quoted annotations, cast() and TypeVar().
+
+    `x: "Engine"` uses Engine, but the parser sees a plain string.
+    """
+    holders: list = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.arg, ast.AnnAssign)):
+            holders.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            holders.append(node.returns)
+        elif (isinstance(node, ast.Call)
+              and _dotted_name(node.func).split(".")[-1] in ("cast", "TypeVar")):
+            holders.extend(node.args)
+            holders.extend(kw.value for kw in node.keywords)
+
+    names: set = set()
+    for holder in holders:
+        if holder is None:
+            continue
+        for part in ast.walk(holder):
+            if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
+                continue
+            try:
+                quoted = ast.parse(part.value.strip(), mode="eval")
+            except (SyntaxError, ValueError):
+                continue
+            names.update(n.id for n in ast.walk(quoted) if isinstance(n, ast.Name))
+    return names
+
+
+def _exported_names(tree: ast.AST) -> set:
+    """String entries of a module-level `__all__`, however it is built up."""
+    names: set = set()
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            targets = [node.target]
+        else:
+            continue
+        if node.value is not None and any(
+                isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+            names.update(c.value for c in ast.walk(node.value)
+                         if isinstance(c, ast.Constant) and isinstance(c.value, str))
+    return names
+
+
 def detect_unused_imports(
     tree: ast.AST,
     edges: List[ImportEdge],
@@ -299,15 +347,17 @@ def detect_unused_imports(
     Whitelist (never reported):
       - anything in an __init__ file (re-export surface)
       - wildcard imports (cannot tell what they bind)
-      - known side-effect modules (logging, warnings, __future__, ...)
+      - known side-effect modules (logging, warnings, ...)
+      - anything from __future__, which is a compiler directive
+      - `import x as x` and names listed in __all__, both explicit re-exports
 
     Alias-aware (Fix F): `import numpy as np` is "used" iff `np` appears,
-    not `numpy`.
+    not `numpy`. `import a.b` binds `a`, so that is the name looked for.
     """
     if _is_init_file(file_path):
         return []
 
-    used: set = set()
+    used: set = _string_type_names(tree) | _exported_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -322,9 +372,12 @@ def detect_unused_imports(
             continue
         if any(edge.importee.endswith(s) for s in _SIDE_EFFECT_ENDINGS):
             continue
-        # Bound name is the alias if present, else the leaf of the import
-        # path (Fix F: alias-aware, not the dotted module name).
-        bound = edge.alias if edge.alias else edge.importee.split(".")[-1]
+        parts = edge.importee.split(".")
+        if parts[0] == "__future__" or edge.alias == parts[-1]:
+            continue
+        # The name the statement binds: the alias if there is one, else the
+        # last part of `from a import b`, else the FIRST part of `import a.b`.
+        bound = edge.alias or (parts[-1] if edge.is_from_import else parts[0])
         if bound not in used:
             unused.append(edge)
 
@@ -425,12 +478,63 @@ def _class_is_dynamic(cls: ast.ClassDef) -> bool:
     return False
 
 
+# Dotted decorators that only wrap or annotate. Any OTHER decorator reached
+# through an object (`@app.on_done`, `@cli.result_callback()`) hands the
+# function to that object, which can call it without ever naming it here.
+_WRAPPING_DECORATORS = {
+    "setter", "getter", "deleter", "wraps", "cache", "lru_cache",
+    "cached_property", "contextmanager", "asynccontextmanager",
+    "abstractmethod", "overload", "override", "final", "deprecated",
+    "singledispatch", "singledispatchmethod", "no_type_check",
+}
+
+
 def _decorator_is_entrypoint(decorators: List[str]) -> bool:
     for d in decorators:
-        leaf = d.split(".")[-1].lower()
-        if leaf in _ENTRYPOINT_DECORATOR_HINTS:
+        leaf = d.split(".")[-1]
+        if leaf.lower() in _ENTRYPOINT_DECORATOR_HINTS:
+            return True
+        if "." in d and leaf not in _WRAPPING_DECORATORS:
             return True
     return False
+
+
+# Bases that never call a method on your behalf.
+_INERT_BASES = {"object", "Generic"}
+
+
+def _base_names(cls: ast.ClassDef) -> List[str]:
+    """Simple names of a class's bases, seeing through `Base[T]`."""
+    names = []
+    for base in cls.bases:
+        if isinstance(base, ast.Subscript):
+            base = base.value
+        name = _dotted_name(base).split(".")[-1]
+        if name and name not in _INERT_BASES:
+            names.append(name)
+    return names
+
+
+def _ancestors(cls: str, bases_by_name: Dict[str, "_Set[str]"]) -> "tuple[_Set[str], bool]":
+    """(ancestor names defined in this repository, has an outside ancestor).
+
+    By simple name, so two classes sharing one are merged. That errs towards
+    more ancestors, which keeps functions alive rather than reporting them.
+    """
+    local: _Set[str] = set()
+    external = False
+    todo = [cls]
+    while todo:
+        current = todo.pop()
+        for base in bases_by_name.get(current, ()):
+            # `class TextWrapper(textwrap.TextWrapper)`: a class cannot be its
+            # own base, so the name must belong to someone else.
+            if base == current or base not in bases_by_name:
+                external = True
+            elif base not in local:
+                local.add(base)
+                todo.append(base)
+    return local, external
 
 
 def _import_time_nodes(tree: ast.AST):
@@ -457,6 +561,24 @@ def _import_time_nodes(tree: ast.AST):
             stack.append(child)
 
 
+def _record_reference(node: ast.AST, call_targets: "_Set[int]",
+                      name_references: "_Set[str]") -> None:
+    """Note a def name used as a value, which keeps that def alive.
+
+    Covers callbacks and decorators (`fn`) and also `obj.fn`: a property is
+    read and never called, and a bound method can be passed around. The target
+    of a call is skipped, because pass 2 resolves those precisely. Parents must
+    be visited before children.
+    """
+    if isinstance(node, ast.Call):
+        call_targets.add(id(node.func))
+    elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        name_references.add(node.id)
+    elif (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load)
+          and id(node) not in call_targets):
+        name_references.add(node.attr)
+
+
 def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     """
     Build a function-level call graph across {file_path: source}.
@@ -474,10 +596,8 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     name_index: Dict[str, _Set[str]] = defaultdict(set)
     # (tree, module) for the import-time pass
     module_trees: List[tuple] = []
-    # class simple names defined anywhere in the scanned sources
-    defined_classes: _Set[str] = set()
-    # "module::Class.Nested" -> [base simple names]
-    class_bases: Dict[str, List[str]] = {}
+    # class simple name -> base simple names, for every class in the sources
+    bases_by_name: Dict[str, _Set[str]] = defaultdict(set)
 
     # -------- Pass 1: definitions --------
     for path, source in sources.items():
@@ -492,10 +612,7 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
                 if isinstance(child, ast.ClassDef):
                     dyn = dynamic_ctx or _class_is_dynamic(child)
                     new_ctx = (class_ctx + "." if class_ctx else "") + child.name
-                    defined_classes.add(child.name)
-                    class_bases[f"{module}::{new_ctx}"] = [
-                        _dotted_name(b).split(".")[-1] for b in child.bases
-                    ]
+                    bases_by_name[child.name].update(_base_names(child))
                     visit(child, new_ctx, dyn)
                 elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     decos = [_dotted_name(d) for d in child.decorator_list]
@@ -536,14 +653,16 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     # owns that base — the standard library, a framework — and never by name
     # in this repository. `JsonFormatter(logging.Formatter).format` is the
     # measured case. This must run AFTER the whole Pass 1 loop: a base
-    # defined in a file parsed later is still local, not external.
+    # defined in a file parsed later is still local, not external. The base can
+    # be any number of levels up.
+    local_ancestors: Dict[str, _Set[str]] = {}
     for _node in nodes.values():
-        if _node.is_entrypoint or _node.class_name is None:
+        if _node.class_name is None:
             continue
-        for _base in class_bases.get(f"{_node.module}::{_node.class_name}", ()):
-            if _base and _base != "object" and _base not in defined_classes:
-                _node.is_entrypoint = True
-                break
+        _cls = _node.class_name.split(".")[-1]
+        local_ancestors[_cls], _external = _ancestors(_cls, bases_by_name)
+        if _external:
+            _node.is_entrypoint = True
 
     # -------- Pass 2: resolve calls --------
     edges: Dict[str, _Set[str]] = {q: set() for q in nodes}
@@ -565,9 +684,9 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     for tree, module in module_trees:
         synthetic = f"{module}::<module>"
         edges.setdefault(synthetic, set())
+        call_targets: _Set[int] = set()
         for n in _import_time_nodes(tree):
-            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
-                name_references.add(n.id)
+            _record_reference(n, call_targets, name_references)
             if not isinstance(n, ast.Call):
                 continue
             fn = n.func
@@ -582,10 +701,9 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
 
     for body, caller_qual, module, class_ctx in func_bodies:
         class_qual = f"{module}::{class_ctx}" if class_ctx else None
+        call_targets = set()
         for n in ast.walk(body):
-            # any Load of a def name keeps that def alive (callbacks, decorators)
-            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
-                name_references.add(n.id)
+            _record_reference(n, call_targets, name_references)
             if not isinstance(n, ast.Call):
                 continue
             fn = n.func
@@ -610,12 +728,27 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
                 # getattr(...)(), computed call, subscript call -> dynamic
                 unresolved += 1
 
+    # -------- Pass 3: overrides --------
+    #
+    # `self.parse()` in a base class resolves to the base's own method, but the
+    # one that runs is the subclass's. An override of a method that is called is
+    # called too. Synthetic caller, for the same reason as "<module>" above.
+    called: _Set[str] = set().union(*edges.values()) if edges else set()
+    called_methods = {(nodes[q].class_name.split(".")[-1], nodes[q].name)
+                      for q in called if q in nodes and nodes[q].class_name}
+    edges["<override>"] = {
+        q for q, node in nodes.items()
+        if node.class_name and any(
+            (base, node.name) in called_methods
+            for base in local_ancestors.get(node.class_name.split(".")[-1], ()))
+    }
+
     return CallGraph(nodes=nodes, edges=edges,
                      name_references=name_references,
                      unresolved_dynamic=unresolved)
 
 
-def find_dead_functions(graph: CallGraph) -> List[FuncNode]:
+def find_dead_functions(graph: CallGraph, public_api: bool = False) -> List[FuncNode]:
     """
     Functions defined but provably never used. A function is DEAD when it has
     no incoming call edge AND its simple name is never referenced as a value
@@ -626,6 +759,10 @@ def find_dead_functions(graph: CallGraph) -> List[FuncNode]:
     dynamic dispatch, framework entrypoint) keeps a function ALIVE. It reports
     false negatives before false positives — it will not cry wolf on the
     NodeVisitor visit_* methods this codebase itself relies on.
+
+    With `public_api`, the repository is a library: a name without a leading
+    underscore is there for callers in other repositories, so its absence from
+    this one says nothing. Only private names are reported.
     """
     called: _Set[str] = set()
     for callees in graph.edges.values():
@@ -638,6 +775,8 @@ def find_dead_functions(graph: CallGraph) -> List[FuncNode]:
         if node.is_entrypoint or node.in_dynamic_class or _is_dunder(node.name):
             continue
         if node.name in graph.name_references:
+            continue
+        if public_api and not node.name.startswith("_"):
             continue
         dead.append(node)
     return sorted(dead, key=lambda n: (n.module, n.lineno))
