@@ -100,6 +100,12 @@ export default function ScanResults() {
           )}
           scanned <time dateTime={currentReport.timestamp}>{new Date(currentReport.timestamp).toLocaleString()}</time>
         </p>
+        {currentReport.filesOverLimit && (
+          <p role="note" className="text-warning mt-2 text-sm">
+            This report is partial. {currentReport.filesOverLimit} more source files are over the
+            file limit and were not analysed.
+          </p>
+        )}
       </div>
 
       {/* 1. Verdict hero — health is the anchor, everything else is context. */}

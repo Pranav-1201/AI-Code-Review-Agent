@@ -179,6 +179,9 @@ export interface ScanReport {
   /** The commit that was analysed. Absent from older scans and the demo. */
   commitSha?: string;
 
+  /** Source files left out because the repository is over the file limit. */
+  filesOverLimit?: number;
+
   summary: {
     files: number;
     files_with_issues: number;

@@ -10,6 +10,7 @@ from pathlib import Path
 from collections import Counter
 from typing import List, Dict
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 
 from backend.app.analysis.ast_parser import parse_python_file
 from backend.app.analysis.dead_code_detector import DeadCodeDetector
@@ -17,6 +18,7 @@ from backend.app.analysis.complexity_analyzer import ComplexityAnalyzer
 from backend.app.analysis.cohesion_analyzer import size_verdict, NO_SIZE_FLAG
 from backend.app.analysis import js_structure
 from backend.app.analysis.manifest_reader import read_manifest, read_toml, table
+from backend.app import scan_deadline
 from backend.app.services import incremental
 
 
@@ -611,7 +613,7 @@ def _map_file_workers(worker_args: List) -> List:
     workers = _resolve_worker_count(n)
 
     if workers <= 1:
-        return [_analyze_file_worker(a) for a in worker_args]
+        return _map_sequentially(worker_args)
 
     # Preferred: billiard (Celery-safe nested pool) — but ONLY off Windows.
     # billiard.Pool is required *inside a Celery prefork worker* (whose daemonic
@@ -630,8 +632,12 @@ def _map_file_workers(worker_args: List) -> List:
             _BilliardPool = None
     if _BilliardPool is not None:
         try:
+            # Leaving the block terminates the pool, stuck workers included.
             with _BilliardPool(processes=workers) as pool:
-                return list(pool.map(_analyze_file_worker, worker_args))
+                results = pool.imap(_analyze_file_worker, worker_args)
+                return [_next_in_time(results) for _ in worker_args]
+        except scan_deadline.ScanTimeLimit:
+            raise
         except Exception as e:  # noqa: BLE001 - fall through, but never silently
             print(f"[parallel] billiard pool failed ({e!r}); "
                   f"trying ProcessPoolExecutor")
@@ -639,11 +645,56 @@ def _map_file_workers(worker_args: List) -> List:
     # Fallback: stdlib process pool (fine outside a Celery worker).
     try:
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            return list(ex.map(_analyze_file_worker, worker_args))
+            try:
+                return list(ex.map(_analyze_file_worker, worker_args,
+                                   timeout=scan_deadline.remaining()))
+            except FuturesTimeout:
+                # Leaving the block waits for every worker, and a stuck one
+                # never ends. Python 3.11 has no public way to stop them.
+                for process in list(ex._processes.values()):
+                    process.terminate()
+                raise scan_deadline.ScanTimeLimit("parsing files took too long") from None
+    except scan_deadline.ScanTimeLimit:
+        raise
     except Exception as e:  # noqa: BLE001
         print(f"[parallel] ProcessPoolExecutor failed ({e!r}); "
               f"falling back to SEQUENTIAL for {n} files")
-        return [_analyze_file_worker(a) for a in worker_args]
+        return _map_sequentially(worker_args)
+
+
+def _map_sequentially(worker_args: List) -> List:
+    results = []
+    for args in worker_args:
+        scan_deadline.check()
+        results.append(_analyze_file_worker(args))
+    return results
+
+
+def _next_in_time(results):
+    """The next result of a billiard imap, within the scan's time limit."""
+    from billiard.exceptions import TimeoutError as BilliardTimeout
+    try:
+        return results.next(timeout=scan_deadline.remaining())
+    except BilliardTimeout:
+        raise scan_deadline.ScanTimeLimit("parsing files took too long") from None
+
+
+def list_source_files(repo_path) -> List[Path]:
+    """Every file of a checkout that a scan reads, in walk order."""
+    file_paths = []
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRECTORIES]
+        for file in files:
+            ext = os.path.splitext(file.lower())[1]
+            if ext not in ALL_EXTENSIONS:
+                continue
+            path = Path(root) / file
+            # A link can name any file on this machine, and the report shows
+            # source code.
+            if path.is_symlink():
+                continue
+            file_paths.append(path)
+    return file_paths
 
 
 # ==========================================================
@@ -658,23 +709,12 @@ class RepoAnalyzer:
 
     def analyze_repository(self, repo_path: str,
                            since_sha: str = None,
-                           prior_files: List[Dict] = None) -> List[Dict]:
+                           prior_files: List[Dict] = None,
+                           file_paths: List[Path] = None) -> List[Dict]:
 
         repo_path = Path(repo_path)
-        file_paths = []
-
-        for root, dirs, files in os.walk(repo_path):
-            dirs[:] = [d for d in dirs if d not in IGNORED_DIRECTORIES]
-            for file in files:
-                ext = os.path.splitext(file.lower())[1]
-                if ext not in ALL_EXTENSIONS:
-                    continue
-                path = Path(root) / file
-                # A link can name any file on this machine, and the report
-                # shows source code.
-                if path.is_symlink():
-                    continue
-                file_paths.append(path)
+        if file_paths is None:
+            file_paths = list_source_files(repo_path)
 
         def _rel(path: Path) -> str:
             try:
@@ -744,7 +784,10 @@ class RepoAnalyzer:
 
 
 def analyze_repository(repo_path: str, since_sha: str = None,
-                       prior_files: List[Dict] = None):
+                       prior_files: List[Dict] = None,
+                       file_paths: List[Path] = None):
+    """Analyse a checkout: `file_paths` only, or every source file in it."""
     analyzer = RepoAnalyzer()
     return analyzer.analyze_repository(repo_path, since_sha=since_sha,
-                                       prior_files=prior_files)
+                                       prior_files=prior_files,
+                                       file_paths=file_paths)

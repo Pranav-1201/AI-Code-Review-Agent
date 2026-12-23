@@ -8,6 +8,8 @@
 
 import subprocess
 
+from celery.exceptions import SoftTimeLimitExceeded
+
 from backend.app.disk_guard import RepoTooLargeError
 from backend.app.scan_deadline import ScanTimeLimit
 from backend.app.services.repo_analyzer import UnsupportedRepositoryError
@@ -41,7 +43,7 @@ def classify(exc: BaseException) -> ScanError:
             "repo_too_large",
             f"This repository is larger than the {exc.limit_mb} MB limit.",
         )
-    if isinstance(exc, ScanTimeLimit):
+    if isinstance(exc, (ScanTimeLimit, SoftTimeLimitExceeded)):
         return ScanError(
             "timeout", "This repository took too long to analyse, so the scan stopped.")
     if isinstance(exc, subprocess.TimeoutExpired):

@@ -15,7 +15,7 @@ import backend.app.services.scan_manager as sm
 import main
 from backend.app import scan_deadline
 from backend.app.scan_errors import classify
-from backend.app.services import scan_queue
+from backend.app.services import repo_analyzer, scan_queue
 from backend.app.services.celery_app import _recover_on_worker_ready, celery_app
 from backend.app.services.repo_analyzer import _resolve_worker_count
 from backend.tests.test_scan_history import _fresh_db
@@ -111,6 +111,26 @@ def test_the_queue_has_an_end(service, monkeypatch):
     assert int(full.headers["Retry-After"]) > 0
 
 
+def test_one_client_cannot_fill_the_queue(service):
+    mine = {"X-Forwarded-For": "203.0.113.1"}
+    assert [service.scan(n, **mine).status_code for n in "abcd"] == [200, 200, 200, 429]
+    assert service.scan("a", **mine).status_code == 200     # joined, not new
+    assert service.scan("d", **{"X-Forwarded-For": "203.0.113.2"}).status_code == 200
+    service.release.set()
+    assert scan_queue.wait_idle(10)
+    assert service.scan("e", **mine).status_code == 200
+
+
+def test_the_broker_gets_a_hard_time_limit(service, monkeypatch):
+    sent = {}
+    monkeypatch.setenv("SCAN_TIMEOUT_SECONDS", "100")
+    monkeypatch.setattr(celery_app.conf, "task_always_eager", False)
+    monkeypatch.setattr(scan_queue.run_scan_task, "apply_async", lambda **kw: sent.update(kw))
+    scan_id = service.scan("a").json()["scan_id"]
+    assert sent == {"args": (scan_id, URL.format("a"), "senior", None),
+                    "soft_time_limit": 130, "time_limit": 160}
+
+
 def test_each_client_has_a_daily_limit(service, monkeypatch):
     monkeypatch.setenv("SCANS_PER_DAY", "2")
     one, two = {"X-Forwarded-For": "203.0.113.1"}, {"X-Forwarded-For": "203.0.113.2"}
@@ -160,11 +180,11 @@ def test_a_scan_that_leaves_the_queue_is_never_left_running(service, monkeypatch
 
 
 def test_a_broker_that_refuses_is_a_503_and_not_a_waiting_scan(service, monkeypatch):
-    def refuse(*_):
+    def refuse(**_):
         raise ConnectionError("redis://user:secret@host")
 
     monkeypatch.setattr(celery_app.conf, "task_always_eager", False)
-    monkeypatch.setattr(scan_queue.run_scan_task, "delay", refuse)
+    monkeypatch.setattr(scan_queue.run_scan_task, "apply_async", refuse)
     response = service.scan("a")
     assert response.status_code == 503
     assert "redis" not in response.text
@@ -186,13 +206,18 @@ def test_recovery_leaves_the_brokers_waiting_scans(monkeypatch):
 
 def test_a_lost_scan_is_not_joined_for_ever(monkeypatch):
     _fresh_db(monkeypatch)
-    args = dict(depth="senior", commit=None, client="c", daily_limit=0, max_queued=5)
-    lost, _ = sm.admit_scan("a", **args)
-    sm._get_connection().execute("UPDATE scan_states SET created_at = '2020-01-01T00:00:00+00:00'")
-    sm._get_connection().commit()
-    fresh, created = sm.admit_scan("a", **args)
-    assert created and fresh != lost
-    assert sm.get_scan(lost)["error_code"] == "interrupted"
+    args = dict(depth="senior", commit=None, client="c", daily_limit=0, max_active=2, max_queued=5)
+    for status, seconds in (("queued", 7 * 3600), ("analyzing", 600 + 16 * 60)):
+        lost, _ = sm.admit_scan("a", **args)
+        sm.update_scan(lost, status, 10)
+        assert sm.admit_scan("a", **args) == (lost, False)
+        sm._get_connection().execute(
+            "UPDATE scan_states SET updated_at = updated_at - ?", (seconds,))
+        sm._get_connection().commit()
+        fresh, created = sm.admit_scan("a", **args)
+        assert created and fresh != lost
+        assert sm.get_scan(lost)["error_code"] == "interrupted"
+        sm.complete_scan(fresh, {})
 
 
 def test_a_scan_that_takes_too_long_stops(monkeypatch):
@@ -206,6 +231,33 @@ def test_a_scan_that_takes_too_long_stops(monkeypatch):
             scan_deadline.check()
     assert classify(stopped.value).code == "timeout"
     scan_deadline.check()
+
+
+def _slow(args):
+    time.sleep(30)
+
+
+def test_a_stuck_file_does_not_outlive_the_limit(monkeypatch):
+    monkeypatch.setenv("SCAN_TIMEOUT_SECONDS", "2")
+    monkeypatch.setenv("ANALYSIS_PARALLEL", "always")
+    monkeypatch.setattr(repo_analyzer, "_resolve_worker_count", lambda n: 2)
+    monkeypatch.setattr(repo_analyzer, "_analyze_file_worker", _slow)
+    started = time.monotonic()
+    with scan_deadline.time_limit(), pytest.raises(scan_deadline.ScanTimeLimit):
+        repo_analyzer._map_file_workers([("x", "y")] * 4)
+    assert time.monotonic() - started < 15
+
+
+def test_files_over_the_limit_are_not_read_and_are_counted(monkeypatch, tmp_path):
+    for n in range(5):
+        (tmp_path / f"m{n}.py").write_text(f"x = {n}\n", encoding="utf-8")
+    monkeypatch.setenv("MAX_SCAN_FILES", "3")
+    read = []
+    real = repo_analyzer._analyze_file_worker
+    monkeypatch.setattr(repo_analyzer, "_analyze_file_worker",
+                        lambda args: read.append(args) or real(args))
+    report = main.run_pipeline(str(tmp_path))
+    assert (len(read), report["files_over_limit"]) == (3, 2)
 
 
 def test_one_scan_does_not_take_every_core(monkeypatch):

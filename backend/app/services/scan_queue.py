@@ -13,6 +13,7 @@ import threading
 import time
 
 from backend.app.observability import get_logger
+from backend.app.scan_deadline import scan_timeout_seconds
 from backend.app.scan_errors import ScanError
 from backend.app.services import scan_manager
 from backend.app.services.celery_app import celery_app
@@ -37,7 +38,11 @@ def submit(scan_id: str, repo_url: str, explanation_depth: str, commit: str = No
         _jobs.put(job)
         return
     try:
-        run_scan_task.delay(*job)
+        # The scan checks its own limit. These end one that does not get to
+        # check: first an exception inside the task, then the process is killed.
+        limit = scan_timeout_seconds()
+        run_scan_task.apply_async(
+            args=job, soft_time_limit=limit + 30, time_limit=limit + 60)
     except Exception as exc:
         logger.exception("the broker refused scan %s", scan_id)
         scan_manager.complete_scan(scan_id, ScanError(

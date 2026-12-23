@@ -33,6 +33,7 @@ from backend.app.scan_errors import classify
 from backend.app.services.scan_manager import (
     DailyLimitReached,
     QueueFull,
+    TooManyActive,
     admit_scan,
     update_scan,
     complete_scan,
@@ -48,6 +49,7 @@ from backend.app.analysis.call_graph import build_call_graph
 from backend.app.services.repo_analyzer import (
     analyze_repository,
     describe_unsupported,
+    list_source_files,
     UnsupportedRepositoryError,
 )
 from backend.app.services import cache_manager, incremental
@@ -189,7 +191,11 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
 
     # PHASE 6 (Chunk 5): when since_sha + prior_files are supplied, the engine
     # re-analyzes only git-diff-changed files and reuses the rest.
-    files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files)
+    # The file limit applies before the work, not after it.
+    paths = list_source_files(repo_path)
+    max_files = api_guard.max_scan_files()
+    files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files,
+                               file_paths=paths[:max_files])
 
     scan_deadline.check()
     print("Scanning repository at:", repo_path)
@@ -209,17 +215,14 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
                     stage="discovery", stage_detail=f"Found {len(files)} files",
                     total_files=len(files))
 
-    # Prevent extremely large repos
-    max_files = api_guard.max_scan_files()
-    if len(files) > max_files:
-        files = files[:max_files]
-
     if scan_id:
         update_scan(scan_id, "analyzing", 35,
                     stage="dependencies", stage_detail="Building dependency graph...")
 
     dependency_graph = build_dependency_graph(files)
+    scan_deadline.check()
     call_graph = build_call_graph(files)
+    scan_deadline.check()
 
     if scan_id:
         update_scan(scan_id, "analyzing", 40,
@@ -240,6 +243,8 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
         "insights": result.get("insights", {}),
         "dependency_graph": dependency_graph,
         "call_graph": dict(call_graph),
+        # Above MAX_SCAN_FILES. The report must say that it is partial.
+        "files_over_limit": max(0, len(paths) - max_files),
         # Internal: raw per-file analysis for the incremental prior-store.
         # run_scan_pipeline pops this before persisting the scan result.
         "_files_data": files,
@@ -448,6 +453,7 @@ def start_scan(payload: RepoRequest, request: Request):
             repo_url, payload.explanation_depth, commit,
             client=api_guard.client_identity(request),
             daily_limit=api_guard.scans_per_day(),
+            max_active=api_guard.max_active_scans(),
             max_queued=api_guard.max_queued_scans(),
         )
         if created:
@@ -458,6 +464,13 @@ def start_scan(payload: RepoRequest, request: Request):
             detail=f"You have started {api_guard.scans_per_day()} scans in the "
                    "last 24 hours, which is the limit. Try again later.",
             headers={"Retry-After": str(e.retry_after)},
+        )
+    except TooManyActive:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You already have {api_guard.max_active_scans()} scans waiting or "
+                   "running. Start another when one has finished.",
+            headers={"Retry-After": "60"},
         )
     except (QueueFull, scan_queue.QueueUnavailable):
         raise HTTPException(

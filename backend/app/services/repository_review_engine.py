@@ -1050,7 +1050,9 @@ class RepositoryReviewEngine:
 
         # Phase 4: escalate sinks reachable from untrusted input across
         # function calls now that every file (hence the call graph) is known.
+        scan_deadline.check()
         apply_interprocedural_taint(results)
+        scan_deadline.check()
 
         # --------------------------------------------------
         # Aggregate results

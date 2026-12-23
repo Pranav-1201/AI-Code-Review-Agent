@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from backend.app.paths import data_dir
+from backend.app.scan_deadline import scan_timeout_seconds
 
 
 # ----------------------------------------------------------
@@ -66,6 +67,10 @@ class QueueFull(RuntimeError):
     """Too many scans are waiting already."""
 
 
+class TooManyActive(RuntimeError):
+    """This client has too many scans that have not finished."""
+
+
 class DailyLimitReached(RuntimeError):
     """This client has started its scans for the day."""
 
@@ -81,13 +86,17 @@ _DAY_SECONDS = 24 * 60 * 60
 # joined for ever.
 _LOST_AFTER_SECONDS = 6 * 60 * 60
 
+# The same for a running scan, past its own time limit: its worker was killed.
+_KILLED_AFTER_SECONDS = 15 * 60
+
 # A scan is "done" only in one of these states. Everything else
 # (queued / cloning / analyzing / finalizing) is in-flight and, if seen
 # at process startup, is a zombie left by a killed previous process.
 _TERMINAL_STATUSES = ("complete", "error")
 
 _INTERRUPTED = json.dumps({
-    "error": "Scan interrupted by a server restart before it finished.",
+    "error": "The scan was interrupted, by a restart or a crash, before it finished. "
+             "Please try again.",
     "error_code": "interrupted",
 })
 
@@ -142,7 +151,7 @@ def _get_connection() -> sqlite3.Connection:
         # Migrations: add what an older database lacks. A duplicate-column
         # error means it is there already. Additive and idempotent.
         for column in ("created_at TEXT", "summary TEXT", "depth TEXT",
-                       "commit_sha TEXT"):
+                       "commit_sha TEXT", "updated_at REAL"):
             with contextlib.suppress(sqlite3.OperationalError):
                 _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
 
@@ -159,7 +168,8 @@ def _get_connection() -> sqlite3.Connection:
         _conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_requests (
                 client       TEXT NOT NULL,
-                requested_at REAL NOT NULL
+                requested_at REAL NOT NULL,
+                scan_id      TEXT NOT NULL
             )
         """)
 
@@ -174,11 +184,11 @@ def _get_connection() -> sqlite3.Connection:
 
 @_locked
 def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
-               daily_limit: int, max_queued: int) -> tuple:
+               daily_limit: int, max_active: int, max_queued: int) -> tuple:
     """Record a new scan, or join the same one if it has not finished.
 
     Returns (scan_id, created). Joining costs nothing from the daily limit.
-    Raises DailyLimitReached or QueueFull. A daily_limit of 0 means none.
+    Raises TooManyActive, DailyLimitReached or QueueFull. A daily_limit of 0 means none.
     """
     db = _get_connection()
     now = time.time()
@@ -186,14 +196,14 @@ def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
     # for the last scan.
     db.execute("BEGIN IMMEDIATE")
     try:
-        lost_before = datetime.fromtimestamp(
-            now - _LOST_AFTER_SECONDS, timezone.utc).isoformat()
         db.execute(
             """
             UPDATE scan_states SET status = 'error', stage = 'interrupted', result = ?
-            WHERE status = 'queued' AND created_at < ?
+            WHERE status NOT IN ('complete', 'error')
+              AND COALESCE(updated_at, 0) < CASE status WHEN 'queued' THEN ? ELSE ? END
             """,
-            (_INTERRUPTED, lost_before))
+            (_INTERRUPTED, now - _LOST_AFTER_SECONDS,
+             now - scan_timeout_seconds() - _KILLED_AFTER_SECONDS))
 
         same = db.execute(
             """
@@ -205,6 +215,15 @@ def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
         ).fetchone()
         if same:
             return same["scan_id"], False
+
+        active = db.execute(
+            """
+            SELECT COUNT(*) FROM scan_requests JOIN scan_states USING (scan_id)
+            WHERE client = ? AND status NOT IN ('complete', 'error')
+            """,
+            (client,)).fetchone()[0]
+        if active >= max_active:
+            raise TooManyActive(f"{active} scans have not finished")
 
         waiting = db.execute(
             "SELECT COUNT(*) FROM scan_states WHERE status = 'queued'").fetchone()[0]
@@ -219,12 +238,12 @@ def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
         if daily_limit and used >= daily_limit:
             raise DailyLimitReached(int(oldest + _DAY_SECONDS - now) + 1)
 
-        db.execute("INSERT INTO scan_requests (client, requested_at) VALUES (?, ?)",
-                   (client, now))
-        return create_scan(repo_url, depth, commit), True
+        scan_id = create_scan(repo_url, depth, commit)
+        db.execute("INSERT INTO scan_requests (client, requested_at, scan_id) "
+                   "VALUES (?, ?, ?)", (client, now, scan_id))
+        return scan_id, True
     finally:
-        # Ends the transaction on every path. create_scan has already
-        # committed on success; a refusal keeps only the expired-row cleanup.
+        # Ends the transaction on every path. A refusal keeps the cleanup.
         db.commit()
 
 
@@ -244,11 +263,12 @@ def create_scan(repo_url: str, depth: str = "senior", commit: Optional[str] = No
         """
         INSERT INTO scan_states
             (scan_id, status, progress, stage, stage_detail,
-             files_processed, total_files, repo, result, created_at, depth, commit_sha)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             files_processed, total_files, repo, result, created_at, depth, commit_sha,
+             updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (scan_id, "queued", 0, "queued", "Waiting to start...",
-         0, 0, repo_url, None, created_at, depth, commit)
+         0, 0, repo_url, None, created_at, depth, commit, time.time())
     )
     db.commit()
 
@@ -275,7 +295,7 @@ def update_scan(
 
     # Build SET clause dynamically from provided arguments
     # so we never accidentally overwrite fields with None
-    fields = {"status": status, "progress": progress}
+    fields = {"status": status, "progress": progress, "updated_at": time.time()}
 
     if stage is not None:
         fields["stage"] = stage

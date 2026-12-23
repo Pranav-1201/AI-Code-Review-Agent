@@ -37,6 +37,8 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
       SCANS_PER_DAY: ${SCANS_PER_DAY:-}
       MAX_QUEUED_SCANS: ${MAX_QUEUED_SCANS:-}
+      MAX_ACTIVE_SCANS: ${MAX_ACTIVE_SCANS:-}
+      SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-}
       # Unset -> the rate-limit window stays in this process, which is exactly
       # as accurate on one container and N times too generous across N. Set it
       # to share the window (redis://redis:6379/2 — its own database; 0 and 1
