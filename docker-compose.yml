@@ -35,6 +35,8 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       ALLOWED_GIT_HOSTS: ${ALLOWED_GIT_HOSTS:-}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
+      SCANS_PER_DAY: ${SCANS_PER_DAY:-}
+      MAX_QUEUED_SCANS: ${MAX_QUEUED_SCANS:-}
       # Unset -> the rate-limit window stays in this process, which is exactly
       # as accurate on one container and N times too generous across N. Set it
       # to share the window (redis://redis:6379/2 — its own database; 0 and 1
@@ -54,8 +56,9 @@ services:
     # Prefork (billiard) pool: the per-file analysis map spawns child processes,
     # which stdlib multiprocessing forbids under a daemonic prefork worker —
     # billiard (bundled with Celery) is what makes that legal. Single worker
-    # service by design; see DEPLOYMENT.md before scaling to replicas.
-    command: celery -A backend.app.services.celery_app:celery_app worker --loglevel=info --concurrency=2
+    # service, one scan at a time: two scans of one repository would share its
+    # clone directory. See DEPLOYMENT.md before scaling to replicas.
+    command: celery -A backend.app.services.celery_app:celery_app worker --loglevel=info --concurrency=1
     # No API_KEY / ALLOWED_ORIGINS / RATE_LIMIT_PER_MINUTE here on purpose: the
     # worker serves no HTTP surface, so those controls have nothing to guard.
     # URL validation happens at the API boundary before a job is ever enqueued.
@@ -64,6 +67,10 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       SCAN_DB_PATH: /data/scan_states.db
       MAX_SCAN_FILES: ${MAX_SCAN_FILES:-}
+      SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-}
+      ANALYSIS_MAX_WORKERS: ${ANALYSIS_MAX_WORKERS:-}
+      MAX_SCANS_PER_REPO: ${MAX_SCANS_PER_REPO:-}
+      MAX_STORED_SCANS: ${MAX_STORED_SCANS:-}
     volumes:
       - scan-data:/data
     depends_on:

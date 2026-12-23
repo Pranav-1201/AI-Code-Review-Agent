@@ -51,7 +51,7 @@ export default function RepositoryScanner() {
 
   // Stages definition
   const stages = [
-    { id: "initializing", label: "Starting up" },
+    { id: "queued", label: "Waiting to start" },
     { id: "cloning", label: "Cloning repository" },
     { id: "discovery", label: "Discovering files" },
     { id: "dependencies", label: "Mapping dependencies" },
@@ -129,7 +129,9 @@ export default function RepositoryScanner() {
             <div className="space-y-4 pt-2">
               <div className="flex justify-between text-xs text-muted-foreground">
                 <span className="font-mono">
-                  {scanStatus?.stage_detail || "Connecting to backend..."}
+                  {scanStatus?.queue_position
+                    ? `Waiting: number ${scanStatus.queue_position} in the queue`
+                    : scanStatus?.stage_detail || "Connecting to backend..."}
                 </span>
                 <span>{formatTime(elapsedTime)}</span>
               </div>

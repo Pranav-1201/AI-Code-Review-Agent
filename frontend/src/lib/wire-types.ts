@@ -181,6 +181,8 @@ export interface WireScanStatus {
   progress: number;
   stage?: string;
   stage_detail?: string;
+  /** Only while status is "queued". 1 is next. */
+  queue_position?: number;
   files_processed?: number;
   total_files?: number;
   /** Very old scans stored the bare list of file reports. */

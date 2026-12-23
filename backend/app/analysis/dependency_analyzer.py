@@ -14,6 +14,7 @@ import urllib.request
 import urllib.error
 from typing import Optional
 
+from backend.app import scan_deadline
 from backend.app.analysis.manifest_reader import (
     MAX_LOCKFILE_BYTES, is_readable_manifest, read_manifest, read_toml, table)
 
@@ -827,6 +828,8 @@ def analyze_dependencies(repo_path):
     _resolve_python_versions_from_lockfile(dependencies, repo_path)
 
     for dep in dependencies:
+        # Each one may wait for two network answers.
+        scan_deadline.check()
         if dep["type"] == "python":
             _enrich_python_dependency(dep)
         elif dep["type"] in ("node", "node-dev"):

@@ -27,6 +27,9 @@ os.environ.pop("ENABLE_ANTHROPIC", None)
 os.environ.pop("ANTHROPIC_API_KEY", None)
 
 
+from backend.tests.test_api_security import run_queue_after_post
+
+
 @pytest.fixture()
 def client(tmp_path):
     """TestClient bound to an isolated temp DB so the precision math is clean.
@@ -44,6 +47,7 @@ def client(tmp_path):
     connection.init_db()
     try:
         with TestClient(main.app) as c:
+            run_queue_after_post(c)
             yield c, main
     finally:
         connection.DB_PATH = original

@@ -18,6 +18,8 @@ _DATA_DIR = tempfile.mkdtemp(prefix="repograde-tests-")
 os.environ["DATA_DIR"] = _DATA_DIR
 # An exported SCAN_DB_PATH would take precedence and point at a real store.
 os.environ.pop("SCAN_DB_PATH", None)
+# The suite is one client. Tests of the daily limit set their own.
+os.environ["SCANS_PER_DAY"] = "0"
 # The cache has no environment variable of its own, so replace the function
 # before the modules that call it are imported.
 paths.cache_dir = lambda: Path(_DATA_DIR) / "cache"

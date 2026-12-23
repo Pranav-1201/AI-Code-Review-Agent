@@ -21,6 +21,10 @@
 #                         allowlist means exactly what it says).
 #   MAX_SCAN_FILES        Files reviewed in one repository. Default 2000.
 #   RATE_LIMIT_PER_MINUTE Requests per minute per client per route. Default 60.
+#   SCANS_PER_DAY         New scans per client in 24 hours. Default 50, 0 = no
+#                         limit. Kept in the scan store, so it survives a
+#                         restart and is shared by every API replica.
+#   MAX_QUEUED_SCANS      Scans that may wait. Default 20.
 #   REDIS_URL             If set, the rate-limit window is kept in Redis and the
 #                         budget is shared by every API replica. If UNSET the
 #                         window is process-local, which is correct for a
@@ -58,6 +62,8 @@ DEFAULT_ORIGINS = (
 MAX_REPO_URL_LENGTH = 512
 
 DEFAULT_MAX_SCAN_FILES = 2000
+DEFAULT_SCANS_PER_DAY = 50
+DEFAULT_MAX_QUEUED_SCANS = 20
 
 # One owner, group or repository name. No leading dash, which git would read
 # as an option, and no percent sign, so an encoded "../" cannot pass.
@@ -266,6 +272,16 @@ def _positive_int_env(name: str, default: int) -> int:
 
 def rate_limit_per_minute() -> int:
     return _positive_int_env("RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE)
+
+
+def scans_per_day() -> int:
+    if os.getenv("SCANS_PER_DAY", "").strip() == "0":
+        return 0
+    return _positive_int_env("SCANS_PER_DAY", DEFAULT_SCANS_PER_DAY)
+
+
+def max_queued_scans() -> int:
+    return _positive_int_env("MAX_QUEUED_SCANS", DEFAULT_MAX_QUEUED_SCANS)
 
 
 def reset_rate_limiter():

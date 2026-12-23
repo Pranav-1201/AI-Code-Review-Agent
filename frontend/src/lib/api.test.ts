@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { listScans, resolveApiKey, streamUrl } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listScans, resolveApiKey, startAndStreamScan, startScan, streamUrl } from "./api";
 
 // D36: the key reaches a deployed browser at runtime through /config.js, which
 // sets window.__ACRA_CONFIG__. VITE_API_KEY is only a local-development
@@ -79,5 +79,65 @@ describe("requests carry the resolved key", () => {
   it("leaves the stream URL bare when there is no key", () => {
     vi.stubEnv("VITE_API_KEY", "");
     expect(streamUrl("scan-1")).not.toContain("api_key");
+  });
+});
+
+/**
+ * A scan waits its turn on the server. The page's time limit is for the scan,
+ * not for the wait.
+ */
+describe("the time limit and the queue", () => {
+  const MINUTE = 60_000;
+  let source: { onmessage: (e: { data: string }) => void; onerror: () => void; close: () => void };
+  const send = (status: object) => source.onmessage({ data: JSON.stringify(status) });
+  const reply = (body: object, status = 200, headers = {}) =>
+    new Response(JSON.stringify(body), { status, headers });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", class {
+      constructor() { source = this as never; }
+      close() {}
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function start(poll?: () => Response) {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? reply({ scan_id: "s1" }) : poll!()));
+    const outcome = vi.fn();
+    startAndStreamScan("https://github.com/a/b").then(
+      (value) => outcome("done", value), (err: Error) => outcome("failed", err.message));
+    await vi.advanceTimersByTimeAsync(0);
+    return outcome;
+  }
+
+  it("does not run while the scan waits, and does once it starts", async () => {
+    const outcome = await start();
+    send({ status: "queued", queue_position: 3 });
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(outcome).not.toHaveBeenCalled();
+
+    send({ status: "analyzing" });
+    await vi.advanceTimersByTimeAsync(11 * MINUTE);
+    expect(outcome).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(outcome).toHaveBeenCalledWith("failed", expect.stringMatching(/timed out/));
+  });
+
+  it("keeps following a waiting scan by polling when the stream closes", async () => {
+    const replies = [{ status: "queued" }, { status: "analyzing" }, { status: "complete", result: { files: [] } }];
+    const outcome = await start(() => reply(replies.shift()!));
+    send({ status: "queued" });
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    source.onerror();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(outcome).toHaveBeenCalledWith("done", { scanId: "s1", result: { files: [] } });
+  });
+
+  it("shows the server's own words when a limit is reached", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      reply({ detail: "You have started 50 scans." }, 429, { "Retry-After": "80000" })));
+    await expect(startScan("x")).rejects.toThrow("You have started 50 scans.");
   });
 });

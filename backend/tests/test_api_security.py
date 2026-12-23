@@ -30,6 +30,23 @@ os.environ.pop("ANTHROPIC_API_KEY", None)
 VALID_REPO = "https://github.com/psf/requests"
 
 
+def run_queue_after_post(c):
+    """Let a posted scan finish before the test looks at what it did.
+
+    POST /scan returns before the scan runs, so without this every assertion
+    on the stubbed pipeline would race the queue thread.
+    """
+    from backend.app.services import scan_queue
+    post = c.post
+
+    def post_and_wait(*args, **kwargs):
+        response = post(*args, **kwargs)
+        assert scan_queue.wait_idle(10), "the scan queue did not finish"
+        return response
+
+    c.post = post_and_wait
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     """TestClient on an isolated temp DB, with a clean rate-limit bucket.
@@ -56,6 +73,7 @@ def client(tmp_path, monkeypatch):
     connection.init_db()
     try:
         with TestClient(main.app) as c:
+            run_queue_after_post(c)
             yield c, main
     finally:
         connection.DB_PATH = original

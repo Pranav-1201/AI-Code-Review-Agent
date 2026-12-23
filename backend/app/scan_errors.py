@@ -9,6 +9,7 @@
 import subprocess
 
 from backend.app.disk_guard import RepoTooLargeError
+from backend.app.scan_deadline import ScanTimeLimit
 from backend.app.services.repo_analyzer import UnsupportedRepositoryError
 
 NOT_FOUND = (
@@ -40,6 +41,9 @@ def classify(exc: BaseException) -> ScanError:
             "repo_too_large",
             f"This repository is larger than the {exc.limit_mb} MB limit.",
         )
+    if isinstance(exc, ScanTimeLimit):
+        return ScanError(
+            "timeout", "This repository took too long to analyse, so the scan stopped.")
     if isinstance(exc, subprocess.TimeoutExpired):
         return ScanError(
             "timeout", "Downloading this repository took too long, so the scan stopped.")

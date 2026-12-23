@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 import uuid
 import zlib
 from datetime import datetime, timezone
@@ -57,10 +58,38 @@ DEFAULT_MAX_STORED_SCANS = 200
 # They were 95% of a report's size: 3.8 MB of click's 4.0 MB.
 FILE_CODE_FIELDS = ("original_code", "improved_code", "patch", "refactor_changes")
 
+# ----------------------------------------------------------
+# Admission
+# ----------------------------------------------------------
+
+class QueueFull(RuntimeError):
+    """Too many scans are waiting already."""
+
+
+class DailyLimitReached(RuntimeError):
+    """This client has started its scans for the day."""
+
+    def __init__(self, retry_after: int):
+        super().__init__("daily scan limit reached")
+        self.retry_after = retry_after
+
+
+_DAY_SECONDS = 24 * 60 * 60
+
+# Longer than a full queue takes at the default limits. A scan still waiting
+# after this was lost, for example with the broker's data, and must not be
+# joined for ever.
+_LOST_AFTER_SECONDS = 6 * 60 * 60
+
 # A scan is "done" only in one of these states. Everything else
-# (starting / cloning / analyzing / finalizing) is in-flight and, if seen
+# (queued / cloning / analyzing / finalizing) is in-flight and, if seen
 # at process startup, is a zombie left by a killed previous process.
 _TERMINAL_STATUSES = ("complete", "error")
+
+_INTERRUPTED = json.dumps({
+    "error": "Scan interrupted by a server restart before it finished.",
+    "error_code": "interrupted",
+})
 
 
 # ----------------------------------------------------------
@@ -112,7 +141,7 @@ def _get_connection() -> sqlite3.Connection:
 
         # Migrations: add what an older database lacks. A duplicate-column
         # error means it is there already. Additive and idempotent.
-        for column in ("created_at TEXT", "summary TEXT"):
+        for column in ("created_at TEXT", "summary TEXT", "depth TEXT"):
             with contextlib.suppress(sqlite3.OperationalError):
                 _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
 
@@ -122,6 +151,14 @@ def _get_connection() -> sqlite3.Connection:
                 file_path TEXT NOT NULL,
                 code      BLOB NOT NULL,
                 PRIMARY KEY (scan_id, file_path)
+            )
+        """)
+
+        # Who started a scan, kept for one day to apply the daily limit.
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS scan_requests (
+                client       TEXT NOT NULL,
+                requested_at REAL NOT NULL
             )
         """)
 
@@ -135,11 +172,64 @@ def _get_connection() -> sqlite3.Connection:
 # ----------------------------------------------------------
 
 @_locked
-def create_scan(repo_url: str) -> str:
+def admit_scan(repo_url: str, depth: str, client: str,
+               daily_limit: int, max_queued: int) -> tuple:
+    """Record a new scan, or join the same one if it has not finished.
+
+    Returns (scan_id, created). Joining costs nothing from the daily limit.
+    Raises DailyLimitReached or QueueFull. A daily_limit of 0 means none.
     """
-    Register a new scan in the database and return its scan_id.
-    Replaces the previous in-memory dict entry.
-    """
+    db = _get_connection()
+    now = time.time()
+    # Taken before the first read, so two API processes cannot both see room
+    # for the last scan.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        lost_before = datetime.fromtimestamp(
+            now - _LOST_AFTER_SECONDS, timezone.utc).isoformat()
+        db.execute(
+            """
+            UPDATE scan_states SET status = 'error', stage = 'interrupted', result = ?
+            WHERE status = 'queued' AND created_at < ?
+            """,
+            (_INTERRUPTED, lost_before))
+
+        same = db.execute(
+            """
+            SELECT scan_id FROM scan_states
+            WHERE repo = ? AND depth = ? AND status NOT IN ('complete', 'error')
+            LIMIT 1
+            """,
+            (repo_url, depth),
+        ).fetchone()
+        if same:
+            return same["scan_id"], False
+
+        waiting = db.execute(
+            "SELECT COUNT(*) FROM scan_states WHERE status = 'queued'").fetchone()[0]
+        if waiting >= max_queued:
+            raise QueueFull(f"{waiting} scans are waiting")
+
+        db.execute("DELETE FROM scan_requests WHERE requested_at <= ?",
+                   (now - _DAY_SECONDS,))
+        used, oldest = db.execute(
+            "SELECT COUNT(*), MIN(requested_at) FROM scan_requests WHERE client = ?",
+            (client,)).fetchone()
+        if daily_limit and used >= daily_limit:
+            raise DailyLimitReached(int(oldest + _DAY_SECONDS - now) + 1)
+
+        db.execute("INSERT INTO scan_requests (client, requested_at) VALUES (?, ?)",
+                   (client, now))
+        return create_scan(repo_url, depth), True
+    finally:
+        # Ends the transaction on every path. create_scan has already
+        # committed on success; a refusal keeps only the expired-row cleanup.
+        db.commit()
+
+
+@_locked
+def create_scan(repo_url: str, depth: str = "senior") -> str:
+    """Record a waiting scan and return its scan_id."""
 
     scan_id = str(uuid.uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
@@ -149,11 +239,11 @@ def create_scan(repo_url: str) -> str:
         """
         INSERT INTO scan_states
             (scan_id, status, progress, stage, stage_detail,
-             files_processed, total_files, repo, result, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             files_processed, total_files, repo, result, created_at, depth)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (scan_id, "starting", 0, "initializing", "Preparing scan...",
-         0, 0, repo_url, None, created_at)
+        (scan_id, "queued", 0, "queued", "Waiting to start...",
+         0, 0, repo_url, None, created_at, depth)
     )
     db.commit()
 
@@ -367,6 +457,17 @@ def get_scan(scan_id: str) -> Optional[Dict]:
         "result":          result,
     }
 
+    if row["status"] == "queued":
+        # 1 is next. rowid breaks a tie between two equal timestamps.
+        out["queue_position"] = db.execute(
+            """
+            SELECT COUNT(*) FROM scan_states AS other, scan_states AS mine
+            WHERE mine.scan_id = ? AND other.status = 'queued'
+              AND (other.created_at, other.rowid) <= (mine.created_at, mine.rowid)
+            """,
+            (scan_id,),
+        ).fetchone()[0]
+
     # Surface a top-level error message for terminal-failure scans so the
     # frontend poller (which reads `status.error`) shows the real reason
     # instead of "unknown reason". Additive — present only on failed scans.
@@ -438,7 +539,7 @@ def _backfill_summary(db: sqlite3.Connection, scan_id: str) -> Dict:
 # ----------------------------------------------------------
 
 @_locked
-def recover_interrupted_scans() -> int:
+def recover_interrupted_scans(include_queued: bool = True) -> int:
     """Reconcile scans left mid-flight by a previous process.
 
     Scan work runs in-process (FastAPI BackgroundTasks today), so any scan
@@ -451,21 +552,22 @@ def recover_interrupted_scans() -> int:
     message (the frontend poller already treats 'error' as a terminal
     failure). Terminal rows ('complete'/'error') are left untouched, so
     calling this is idempotent. Returns the number of scans reconciled.
+
+    A queue kept in this process is lost with it, so its waiting scans are
+    interrupted too. A broker still holds its own: the worker passes
+    include_queued=False.
     """
     db = _get_connection()
-    placeholders = ",".join("?" for _ in _TERMINAL_STATUSES)
+    finished = _TERMINAL_STATUSES if include_queued else (*_TERMINAL_STATUSES, "queued")
+    placeholders = ",".join("?" for _ in finished)
 
     rows = db.execute(
         f"SELECT scan_id FROM scan_states WHERE status NOT IN ({placeholders})",
-        _TERMINAL_STATUSES,
+        finished,
     ).fetchall()
     if not rows:
         return 0
 
-    result_json = json.dumps(
-        {"error": "Scan interrupted by a server restart before it finished.",
-         "error_code": "interrupted"}
-    )
     db.execute(
         f"""
         UPDATE scan_states
@@ -475,7 +577,7 @@ def recover_interrupted_scans() -> int:
             result       = ?
         WHERE status NOT IN ({placeholders})
         """,
-        (result_json, *_TERMINAL_STATUSES),
+        (_INTERRUPTED, *finished),
     )
     db.commit()
     return len(rows)

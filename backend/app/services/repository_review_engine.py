@@ -8,6 +8,7 @@ import json
 import sys
 from typing import Dict, List, NamedTuple, Tuple
 
+from backend.app import scan_deadline
 from backend.app.observability import get_logger
 from backend.app.services.llm_service import analyze_code
 from backend.app.analysis.heuristic_refactor_engine import HeuristicRefactorEngine
@@ -1042,6 +1043,7 @@ class RepositoryReviewEngine:
                 file_reports.append(_non_code_file_report(file_data))
                 continue
 
+            scan_deadline.check()
             result = analyze_single_file(file_data, self.refactor_engine,
                                          explanation_depth=explanation_depth)
             results.append(result)

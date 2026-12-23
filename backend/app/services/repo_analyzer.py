@@ -561,7 +561,7 @@ def _analyze_file_worker(args):
 # container can tune them with no code change:
 #
 #   ANALYSIS_PARALLEL            "auto" (default) | "off"
-#   ANALYSIS_MAX_WORKERS         int   (default = os.cpu_count())
+#   ANALYSIS_MAX_WORKERS         int   (default = os.cpu_count(), at most 4)
 #   ANALYSIS_PARALLEL_THRESHOLD  int   (default = 8 files to fan out)
 #
 # DETERMINISM CONTRACT: results are consumed in INPUT ORDER (both
@@ -588,7 +588,9 @@ def _resolve_worker_count(n_files: int) -> int:
         configured = int(os.getenv("ANALYSIS_MAX_WORKERS", "0"))
     except ValueError:
         configured = 0
-    max_workers = configured if configured > 0 else (os.cpu_count() or 1)
+    # Each worker is a Python process of about 55 MB, and one per core of a
+    # 20-core machine took over 1 GB to save a few seconds.
+    max_workers = configured if configured > 0 else min(os.cpu_count() or 1, 4)
     return max(1, min(max_workers, n_files))
 
 

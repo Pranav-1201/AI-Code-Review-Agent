@@ -25,11 +25,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app import api_guard
 from backend.app import disk_guard
 from backend.app import observability
+from backend.app import scan_deadline
 from backend.app.git_client import run_git
 from backend.app.scan_errors import classify
 
 from backend.app.services.scan_manager import (
-    create_scan,
+    DailyLimitReached,
+    QueueFull,
+    admit_scan,
     update_scan,
     complete_scan,
     get_file_code,
@@ -49,12 +52,10 @@ from backend.app.services.repo_analyzer import (
 from backend.app.services import cache_manager, incremental
 from backend.database.review_repository import record_feedback, get_precision_estimate
 
-# Real job queue (Phase 6 / Chunk 5). run_scan_task.delay() enqueues a scan onto
-# the Celery broker for a separate worker; with no CELERY_BROKER_URL configured
-# it runs eagerly in-process (see celery_app.py), so this import is safe with or
-# without a broker present.
+# scan_queue hands a scan to the Celery worker, or to a thread of this process
+# when no CELERY_BROKER_URL is configured.
+from backend.app.services import scan_queue
 from backend.app.services.celery_app import celery_app
-from backend.app.services.tasks import run_scan_task
 
 # Structured logging is configured before anything else so startup records
 # are formatted too.
@@ -186,6 +187,7 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
     # re-analyzes only git-diff-changed files and reuses the rest.
     files = analyze_repository(repo_path, since_sha=since_sha, prior_files=prior_files)
 
+    scan_deadline.check()
     print("Scanning repository at:", repo_path)
     print("Files found:", len(files))
 
@@ -282,7 +284,7 @@ def _usable_cached_clone(repo_dir: str) -> bool:
 
 def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior"):
 
-    with observability.scan_context(scan_id):
+    with observability.scan_context(scan_id), scan_deadline.time_limit():
         _run_scan_pipeline(scan_id, repo_url, explanation_depth)
 
 
@@ -423,17 +425,28 @@ def start_scan(payload: RepoRequest, request: Request):
     except api_guard.RepoUrlError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    scan_id = create_scan(repo_url)
-
-    # Enqueue onto the Celery broker for a separate worker. With no broker
-    # configured this runs eagerly in-process (see celery_app.py), preserving
-    # the previous single-process behaviour. The task defers to
-    # run_scan_pipeline, so a monkeypatch of main.run_scan_pipeline is honoured.
-    run_scan_task.delay(
-        scan_id,
-        repo_url,
-        payload.explanation_depth,
-    )
+    try:
+        scan_id, created = admit_scan(
+            repo_url, payload.explanation_depth,
+            client=api_guard.client_identity(request),
+            daily_limit=api_guard.scans_per_day(),
+            max_queued=api_guard.max_queued_scans(),
+        )
+        if created:
+            scan_queue.submit(scan_id, repo_url, payload.explanation_depth)
+    except DailyLimitReached as e:
+        raise HTTPException(
+            status_code=429,
+            detail=f"You have started {api_guard.scans_per_day()} scans in the "
+                   "last 24 hours, which is the limit. Try again later.",
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except (QueueFull, scan_queue.QueueUnavailable):
+        raise HTTPException(
+            status_code=503,
+            detail="The server is busy. Try again in a few minutes.",
+            headers={"Retry-After": "120"},
+        )
 
     return {"scan_id": scan_id}
 
@@ -480,7 +493,7 @@ def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
 
 _SSE_POLL_INTERVAL = 0.5       # seconds between server-side store reads
 _SSE_HEARTBEAT_EVERY = 15.0    # seconds; comment ping keeps intermediaries open
-_SSE_MAX_DURATION = 6 * 60     # hard cap so a hung scan can't hold a socket open
+_SSE_MAX_DURATION = 15 * 60    # hard cap so a hung scan can't hold a socket open
 
 
 def _sse_frame(payload: dict) -> str:
@@ -498,6 +511,7 @@ def _progress_signature(scan: dict) -> tuple:
         scan.get("stage_detail"),
         scan.get("files_processed"),
         scan.get("total_files"),
+        scan.get("queue_position"),
     )
 
 
@@ -533,10 +547,8 @@ async def _scan_event_stream(scan_id: str, request: Request):
 
         now = loop.time()
         if now - started > _SSE_MAX_DURATION:
-            yield _sse_frame({
-                "status": "error",
-                "error": "Live progress stream exceeded its time limit",
-            })
+            # The scan may still be waiting or running, so this is not an error.
+            # The client falls back to polling when the stream closes.
             return
 
         # Heartbeat comment during long silent stages so proxies keep the
