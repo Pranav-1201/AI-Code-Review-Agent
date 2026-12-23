@@ -31,9 +31,10 @@ off).
 
 **CI found two things.** `ubuntu-latest` had moved to 26.04, which this
 Playwright does not support; `main` had been red for the same reason since
-2026-11-14. The runners are now pinned to 24.04. Separately, one deploy run of
-two failed to bind port 443 on the runner. The cause is not known; a failed run
-now prints what holds the port.
+2026-11-14. The runners are now pinned to 24.04. Separately, deploy runs failed
+at random to bind port 443, because some runners have GitHub's own
+`outbound-proxy` on 127.0.0.2:443. CI now publishes HTTPS on 8443 through
+`HTTPS_HOST_PORT`; production still uses 443.
 
 **Next:** merge pull request 4 once it is green, then Phase 2.
 

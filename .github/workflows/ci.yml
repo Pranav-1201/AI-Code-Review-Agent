@@ -236,6 +236,10 @@ jobs:
       # reads it back byte-for-byte, so broken escaping fails here and not in
       # production. It is a throwaway CI value, not a secret.
       API_KEY: 'ci-key-"quote\backslash<lt>'
+      # Some GitHub runners have their own outbound-proxy on 127.0.0.2:443, so
+      # publishing 443 on every address fails there. Every check below uses
+      # port 80. Set for the whole job so each compose call agrees.
+      HTTPS_HOST_PORT: "8443"
 
     # This job is the only automatic proof that the images build and the stack
     # starts. Before it existed the compose file was authored, reviewed, and
@@ -520,8 +524,8 @@ jobs:
 
       - name: Dump logs on failure
         if: failure()
-        # The listeners come first: one run failed with "443 already in use" and
-        # nothing in its log said by what.
+        # The listeners come first. This is how the runner's own proxy on 443 was
+        # found; compose only says "address already in use".
         run: |
           sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
           docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200
