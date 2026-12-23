@@ -7,6 +7,7 @@
 import contextlib
 import functools
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -18,6 +19,9 @@ from typing import Dict, List, Optional
 
 from backend.app.paths import data_dir
 from backend.app.scan_deadline import scan_timeout_seconds
+from backend.app.services import scan_changes
+
+logger = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------
@@ -381,6 +385,7 @@ def complete_scan(scan_id: str, result):
     db = _get_connection()
 
     result, code_by_path = _split_code(result)
+    result = _with_changes(db, scan_id, result)
     summary_json = json.dumps(_summarise(result))
 
     # Serialize result to JSON — handles dicts, lists, and None
@@ -419,6 +424,32 @@ def complete_scan(scan_id: str, result):
     db.commit()
     # It frees one page per step, and execute() takes one step.
     db.executescript("PRAGMA incremental_vacuum")
+
+
+def _with_changes(db: sqlite3.Connection, scan_id: str, result):
+    """Add what changed since the last scan of the default branch.
+
+    Stored with the report, so it outlives the older one. A chosen commit takes
+    no part: it can be older than the scan before it.
+    """
+    commit = result.get("commit_sha") if isinstance(result, dict) else None
+    if not commit or result.get("error"):
+        return result
+    previous = db.execute(
+        """
+        SELECT old.result FROM scan_states AS mine JOIN scan_states AS old
+          ON old.repo = mine.repo COLLATE NOCASE
+        WHERE mine.scan_id = ? AND mine.commit_sha IS NULL AND old.commit_sha IS NULL
+          AND old.status = 'complete' AND old.result IS NOT NULL AND old.scanned_sha != ?
+        ORDER BY old.created_at DESC, old.rowid DESC LIMIT 1
+        """, (scan_id, commit)).fetchone()
+    if previous is None:
+        return result
+    try:
+        return {**result, "changes": scan_changes.compare(json.loads(previous["result"]), result)}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        logger.warning("could not compare scan %s with the one before it", scan_id, exc_info=True)
+        return result
 
 
 def _limit(name: str, default: int) -> int:

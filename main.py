@@ -395,6 +395,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
         incremental.save_prior(repo_url, new_sha, files_data)
 
         result["commit_sha"] = new_sha
+        result["analyzer_version"] = incremental.ANALYZER_VERSION
         result["scanned_at"] = datetime.now(timezone.utc).isoformat()
 
         complete_scan(scan_id, result)
