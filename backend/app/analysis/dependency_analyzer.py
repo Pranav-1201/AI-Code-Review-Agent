@@ -5,6 +5,7 @@
 #          versions against the PyPI JSON API.
 # ==========================================================
 
+import ast
 import os
 import re
 import json
@@ -12,6 +13,9 @@ import time
 import urllib.request
 import urllib.error
 from typing import Optional
+
+from backend.app.analysis.manifest_reader import (
+    is_readable_manifest, read_manifest, read_toml, table)
 
 
 # ----------------------------------------------------------
@@ -266,9 +270,8 @@ _PY_LOCK_REQUIREMENT_RE = re.compile(
     r'^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)')
 
 # uv.lock and poetry.lock are both TOML with an array of [[package]] tables
-# carrying `name` and `version`. Parsed by scanning rather than with a TOML
-# reader: tomllib is 3.11+ only and the analysis layer is deliberately
-# dependency-free (DECISIONS D1).
+# carrying `name` and `version`. Parsed by scanning, which also copes with a
+# lockfile that is truncated or slightly malformed.
 _PY_LOCK_TOML_NAME_RE = re.compile(r'^name\s*=\s*["\']([^"\']+)["\']')
 _PY_LOCK_TOML_VERSION_RE = re.compile(r'^version\s*=\s*["\']([^"\']+)["\']')
 
@@ -409,7 +412,8 @@ class _DependencyCollector:
         self.dependencies = []
         self.seen = set()
 
-    def add(self, name, version="unknown", dep_type="python", constraint=""):
+    def add(self, name, version="unknown", dep_type="python", constraint="",
+            scope="runtime"):
         """Record a dependency.
 
         PHASE H / S7: `version` holds a concrete version or "unknown", never a
@@ -447,7 +451,10 @@ class _DependencyCollector:
             "is_outdated": False,           # enriched below
             "risk_level": "Low",
             "vulnerabilities": [],
-            "type": dep_type
+            "type": dep_type,
+            # What the project needs it for: "runtime", "optional", "build" or
+            # "dev". A build tool is not something the software depends on.
+            "scope": scope,
         })
 
 
@@ -506,73 +513,60 @@ def _parse_package_json(path, add, node_specs):
             dev_deps = data.get("devDependencies", {})
             for name, version in dev_deps.items():
                 clean_version = re.sub(r'^[\^~>=<]+', '', str(version))
-                add(name, clean_version, "node-dev")
+                add(name, clean_version, "node-dev", scope="dev")
                 node_specs.setdefault(name.strip().lower(), str(version))
 
     except Exception:
         pass
 
 
+_REQUIREMENT_RE = re.compile(
+    r"^\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*\(?([^;)]*)")
+
+
+def _add_requirements(add, requirements, scope):
+    """Record a list of PEP 508 strings, ignoring anything that is not one."""
+    if not isinstance(requirements, (list, tuple)):
+        return
+    for requirement in requirements:
+        match = _REQUIREMENT_RE.match(requirement) if isinstance(requirement, str) else None
+        if not match:
+            continue
+        constraint = match.group(2).strip()
+        if constraint.startswith("@"):   # `name @ https://...` has no version
+            constraint = ""
+        add(match.group(1), _exact_python_version(constraint) or "unknown",
+            "python", constraint, scope=scope)
+
+
 def _parse_pyproject_toml(path, add):
-    """pyproject.toml — the [project] dependencies list, then a whole-file
-    fallback for quoted requirements anywhere else (build-system, and the
-    many tools that keep their own lists)."""
-    try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+    """pyproject.toml — only the tables that declare dependencies.
 
-            content = f.read()
+    The file also holds every other tool's settings. Matching quoted strings
+    across all of it reported pytest flags such as `--tb` as packages.
+    """
+    data = read_toml(path)
 
-            # Try to find [project] dependencies section
-            # Matches: "package>=1.0", "package==1.0", "package~=1.0", "package"
-            in_deps = False
-            for line in content.splitlines():
-                stripped = line.strip()
+    project = table(data, "project")
+    _add_requirements(add, project.get("dependencies"), "runtime")
 
-                if stripped.startswith("dependencies") and "=" in stripped:
-                    in_deps = True
-                    continue
+    for name, spec in table(data, "tool", "poetry", "dependencies").items():
+        if name.lower() == "python":
+            continue
+        if isinstance(spec, dict):
+            spec = spec.get("version")
+        constraint = spec.strip() if isinstance(spec, str) and spec != "*" else ""
+        add(name, _exact_python_version(constraint) or "unknown", "python", constraint)
 
-                if in_deps:
-                    if stripped == "]":
-                        in_deps = False
-                        continue
-
-                    # PHASE H / S7: take the whole specifier out of the
-                    # quoted string and resolve it, rather than capturing
-                    # one operator and one run of digits.
-                    dep_match = re.match(
-                        r'''["']([a-zA-Z0-9_\-\.]+)(?:\[[^\]]*\])?\s*([^"';]*)''',
-                        stripped)
-                    if dep_match:
-                        name = dep_match.group(1)
-                        constraint = (dep_match.group(2) or "").strip()
-                        add(name,
-                            _exact_python_version(constraint) or "unknown",
-                            "python",
-                            constraint)
-
-            # Fallback: any quoted "name<specifier>" anywhere in the file.
-            #
-            # This is where `"flit_core==3.11,<4"` became version
-            # "3.11,<4" — the old pattern captured everything up to the
-            # closing quote and stored it verbatim in a version field.
-            for name, constraint in re.findall(
-                    r'"([a-zA-Z0-9_\-\.]+)\s*((?:[><=!~]=?|===)[^"]*)"', content):
-                constraint = constraint.strip()
-                add(name,
-                    _exact_python_version(constraint) or "unknown",
-                    "python",
-                    constraint)
-
-    except Exception:
-        pass
+    for group in table(project, "optional-dependencies").values():
+        _add_requirements(add, group, "optional")
+    _add_requirements(add, table(data, "build-system").get("requires"), "build")
 
 
 def _parse_pipfile(path, add):
     """Pipfile — [packages] and [dev-packages]; any other section closes both.
 
-    Both land as type "python": the Pipfile dev/prod split is not carried into
-    the report the way package.json's is.
+    Both land as type "python"; `scope` carries the dev/prod split.
     """
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -608,33 +602,52 @@ def _parse_pipfile(path, add):
                         add(name,
                             _exact_python_version(constraint) or "unknown",
                             "python",
-                            constraint)
+                            constraint,
+                            scope="dev" if in_dev else "runtime")
 
     except Exception:
         pass
 
 
 def _parse_setup_py(path, add):
-    """setup.py — names only.
+    """setup.py — the literal requirement lists passed to setup().
 
-    setup.py is executable Python; this reads it as text rather than running
-    it, so a version attached to a name is not reliably recoverable and every
-    dependency here is recorded as unspecified.
+    Parsed, never executed: it is a stranger's program. A list built at run
+    time is therefore not seen, which is better than reporting the package's
+    author, licence and keywords as dependencies.
     """
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        tree = ast.parse(read_manifest(path) or "")
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return
 
-            content = f.read()
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    constants[target.id] = node.value
 
-            # Match install_requires list items
-            matches = re.findall(r'["\']([a-zA-Z0-9_\-\.]+)(?:[><=!~]+[\d\.]+)?["\']', content)
-            for name in matches:
-                # Skip common non-package strings
-                if name not in ("python", "setup", "find_packages", "setuptools"):
-                    add(name, "unknown", "python")
+    def literal(node):
+        if isinstance(node, ast.Name):
+            node = constants.get(node.id)
+        try:
+            return ast.literal_eval(node)
+        except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
+            return None
 
-    except Exception:
-        pass
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        for keyword in node.keywords:
+            if keyword.arg == "install_requires":
+                _add_requirements(add, literal(keyword.value), "runtime")
+            elif keyword.arg == "setup_requires":
+                _add_requirements(add, literal(keyword.value), "build")
+            elif keyword.arg == "extras_require":
+                extras = literal(keyword.value)
+                for group in (extras.values() if isinstance(extras, dict) else ()):
+                    _add_requirements(add, group, "optional")
 
 
 def _parse_setup_cfg(path, add):
@@ -788,7 +801,7 @@ def _enrich_node_dependency(dep, npm_locked, node_specs):
 def _read_if_present(repo_path, filename, parse, *args):
     """Run `parse` over `filename` if the repository has one."""
     path = os.path.join(repo_path, filename)
-    if os.path.exists(path):
+    if is_readable_manifest(path):
         parse(path, *args)
 
 

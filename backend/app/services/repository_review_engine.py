@@ -213,6 +213,7 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     if complexity_metrics:
         complexity_metrics[0]["_filename"] = file_path
         complexity_metrics[0]["_doc_coverage"] = file_data.get("documentation_coverage", 0.0)
+        complexity_metrics[0]["_undocumented_count"] = file_data.get("undocumented_functions", 0)
     else:
         # Create a stub entry to carry metadata
         complexity_metrics = [{
@@ -948,10 +949,12 @@ def _build_insights(grouped_issues: List[Dict], prod_results: List[Dict],
         reverse=True
     )[:5]
 
-    # Most Complex Files
+    # Most Complex Files, by the worst function in each. The per-file average
+    # hides a 35-branch function among forty small ones, and ranked a short
+    # file of middling functions above it.
     complex_files = sorted(
-        [f for f in prod_results if f.get("cyclomatic_complexity", 0) > 3],
-        key=lambda x: x.get("cyclomatic_complexity", 0),
+        [f for f in prod_results if f.get("max_cyclomatic_complexity", 0) > 3],
+        key=lambda x: x.get("max_cyclomatic_complexity", 0),
         reverse=True
     )[:5]
 
@@ -960,6 +963,7 @@ def _build_insights(grouped_issues: List[Dict], prod_results: List[Dict],
         "most_complex_files": [{
             "file_path": f["file_path"],
             "cyclomatic_complexity": f.get("cyclomatic_complexity", 0),
+            "max_cyclomatic_complexity": f.get("max_cyclomatic_complexity", 0),
             "score": f["score"]
         } for f in complex_files],
         "most_central_file": most_central_file,

@@ -558,13 +558,21 @@ class SecurityAnalyzer(ast.NodeVisitor):
             if shell_true:
                 return 'High', 'string command with shell=True — command injection risk if input is unsanitised'
             if ' ' in arg0.value:
-                return 'Medium', 'space-separated string command — prefer list form to avoid shell-splitting ambiguity'
+                return 'Low', 'space-separated string command — prefer list form to avoid shell-splitting ambiguity'
             return 'Low', 'single-token constant string — low risk but list form is preferred'
 
         # Dynamic arg (ast.Name, ast.Call, ast.JoinedStr f-string, ast.BinOp, etc.)
         if shell_true:
             return 'High', 'dynamic argument with shell=True — command injection risk; sanitise all inputs'
-        return 'Medium', 'dynamic argument to subprocess — validate and sanitise all inputs'
+        if argv is not None and argv.elts and isinstance(argv.elts[0], ast.Constant):
+            # A literal program that _argv_program_is_safe refused to clear, so
+            # it is a shell or was handed a "-c" style flag. The rest of argv is
+            # a command line again.
+            return 'Medium', 'dynamic argument to a command interpreter — it is run as a command line'
+        # No shell: the caller can pick the program but cannot chain a second
+        # command. bandit rates the same call Low (B603). Taint still raises it
+        # to Critical when the value is reachable from a request.
+        return 'Low', 'dynamic argument to subprocess, no shell involved — check where the program name comes from'
 
     def visit_Call(self, node):
 

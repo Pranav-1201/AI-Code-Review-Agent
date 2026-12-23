@@ -6,7 +6,6 @@
 import os
 import ast
 import configparser
-import tomllib
 from pathlib import Path
 from collections import Counter
 from typing import List, Dict
@@ -17,6 +16,7 @@ from backend.app.analysis.dead_code_detector import DeadCodeDetector
 from backend.app.analysis.complexity_analyzer import ComplexityAnalyzer
 from backend.app.analysis.cohesion_analyzer import size_verdict, NO_SIZE_FLAG
 from backend.app.analysis import js_structure
+from backend.app.analysis.manifest_reader import read_manifest, read_toml, table
 from backend.app.services import incremental
 
 
@@ -355,18 +355,15 @@ def is_installable_package(repo_path) -> bool:
     if (root / "setup.py").is_file():
         return True
 
-    try:
-        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-        named = "project" in data or "poetry" in data.get("tool", {})
-        if named and "build-system" in data:
-            return True
-    except (OSError, ValueError):
-        pass
+    data = read_toml(root / "pyproject.toml")
+    named = table(data, "project") or table(data, "tool", "poetry")
+    if named and table(data, "build-system"):
+        return True
 
     config = configparser.ConfigParser(interpolation=None)
     try:
-        config.read(root / "setup.cfg", encoding="utf-8")
-    except (configparser.Error, ValueError):
+        config.read_string(read_manifest(root / "setup.cfg") or "")
+    except configparser.Error:
         return False
     return config.has_option("metadata", "name")
 

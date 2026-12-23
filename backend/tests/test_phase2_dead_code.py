@@ -40,6 +40,11 @@ def _dead(root):
     ({"pyproject.toml": '[project]\nname = "app"\ndependencies = []\n'}, False),
     ({"setup.cfg": "[flake8]\nmax-line-length = 100\n"}, False),
     ({"pyproject.toml": "this is [not toml"}, False),
+    # A stranger wrote this file. None of these may stop the scan.
+    ({"pyproject.toml": "tool = 3\nproject = 1\n"}, False),
+    ({"pyproject.toml": "x = " + "[" * 5000 + "]" * 5000}, False),
+    ({"pyproject.toml": '[project]\nname = "x"\n[build-system]\n#' + "x" * 1_100_000}, False),
+    ({"setup.cfg": "no section header\n"}, False),
     ({}, False),
 ])
 def test_installable_package_detection(tmp_path, files, expected):
