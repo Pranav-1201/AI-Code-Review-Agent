@@ -42,5 +42,13 @@ export default defineConfig(({ mode }) => ({
     // where Playwright's `test` and `expect` are different objects from
     // vitest's — the two harnesses must not see each other's files.
     include: ["src/**/*.test.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text-summary", "html"],
+      // Every source file, not only the ones a test happened to import. A page
+      // with no tests has to show as 0%, or the total flatters the suite.
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/components/ui/**", "src/**/*.d.ts"],
+    },
   },
 }));

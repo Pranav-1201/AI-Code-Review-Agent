@@ -96,7 +96,14 @@ jobs:
         # default (ENABLE_ANTHROPIC, ENABLE_CODEBERT), API_KEY is unset so the
         # auth tests exercise the open-API path, and CELERY_BROKER_URL is unset
         # so Celery runs eagerly in-process — no Redis service needed.
-        run: python -m pytest -q
+        #
+        # Coverage is reported, not gated: a threshold set at today's number
+        # would only teach people to write tests that raise the number.
+        # pytest-cov is installed here and not in requirements.txt because the
+        # production image installs that lock.
+        run: |
+          pip install pytest-cov==7.1.0
+          python -m pytest -q --cov=main --cov=backend/app --cov=backend/database --cov-report=term
 
       - name: Redis-backed rate limiter
         # A SEPARATE step, deliberately. The run above sets no env so that every
@@ -170,7 +177,7 @@ jobs:
         run: npm run build
 
       - name: Unit tests
-        run: npm test
+        run: npm run test:coverage
 
       - name: Install Playwright browser
         # Only chromium. The suite targets one engine across three viewports,
