@@ -45,10 +45,13 @@ concurrency:
 permissions:
   contents: read
 
+# Runners are pinned, not `ubuntu-latest`. That label moved to 26.04 between
+# two commits here, Playwright had no Chromium build for it, and `main` went red
+# with no change of ours.
 jobs:
   backend:
     name: Backend (pytest + detector gate)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:
@@ -138,7 +141,7 @@ jobs:
 
   frontend:
     name: Frontend (lint + typecheck + build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -184,7 +187,7 @@ jobs:
         # so downloading firefox and webkit would cost time and prove nothing.
         #
         # No --with-deps. That flag runs apt-get update && apt-get install for
-        # Chromium's system libraries, which the ubuntu-latest runner image
+        # Chromium's system libraries, which the ubuntu-24.04 runner image
         # already ships. It bought nothing and cost everything: on 2026-08-19 it
         # hung twice in a row against the Ubuntu mirrors — once 5 minutes on a
         # single font package, once 14 minutes on `noble-security InRelease` —
@@ -221,7 +224,7 @@ jobs:
         # ubuntu-24.04-arm because the free Oracle A1 host is ARM (Phase M).
         # The arm64 stack is built AND booted here, natively, before anything
         # merges -- otherwise the VM would be the first place it ever ran.
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     env:
       # Phase M (D36): boot the way production must run -- with auth ON. This
       # job booted with API_KEY unset until now, so it never exercised the path
@@ -517,7 +520,11 @@ jobs:
 
       - name: Dump logs on failure
         if: failure()
-        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200
+        # The listeners come first: one run failed with "443 already in use" and
+        # nothing in its log said by what.
+        run: |
+          sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200
 
       - name: Tear down
         if: always()

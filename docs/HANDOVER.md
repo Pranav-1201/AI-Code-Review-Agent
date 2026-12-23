@@ -5,8 +5,8 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-23 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-1/ci-hygiene`, local only. It is
-not pushed, so CI has not run on it.
+`8e63d526` · **Branch at handover:** `phase-1/ci-hygiene`, pushed and
+not merged. Pull request 4.
 
 **2026-12-23 — Phase 1 (CI and hygiene) is built; CI is still to confirm it.**
 Pranav works on this project alone from now on. Decision D38 has the reasons.
@@ -29,10 +29,13 @@ build clean, Playwright **26 passed** (one needed a retry: a page timed out
 opening while memory was short, and that spec then passed twice with retries
 off).
 
-**Not verified:** anything only CI can show. That means the image build, the
-two new workflow pieces, and the check that both containers run as non-root.
+**CI found two things.** `ubuntu-latest` had moved to 26.04, which this
+Playwright does not support; `main` had been red for the same reason since
+2026-11-14. The runners are now pinned to 24.04. Separately, one deploy run of
+two failed to bind port 443 on the runner. The cause is not known; a failed run
+now prints what holds the port.
 
-**Next:** push the branch, read CI and Audit, merge, then Phase 2.
+**Next:** merge pull request 4 once it is green, then Phase 2.
 
 **2026-11-14 — a product audit and a new 8-phase plan exist (Claude Fable 5.2
 session `9a0b5231`). No code changed.** The public version is
