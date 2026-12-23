@@ -364,7 +364,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
         else:
-            # First scan (or cache miss): full clone WITH history so future
+            # First scan (or cache miss): a clone WITH history so future
             # re-scans can diff. Not shallow (no --depth 1) for that reason.
             update_scan(scan_id, "cloning", 5, stage="cloning",
                         stage_detail="Cloning repository...")

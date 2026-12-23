@@ -283,8 +283,13 @@ def evict_files(directory, max_mb=None):
 # because by then the disk has already absorbed the whole repository — that
 # bounds the cache, not the peak.
 
+# blob:none leaves out the contents of old file versions and keeps every commit,
+# which a re-scan needs to find what changed. For django that is 86 MB in 15 s
+# where a whole clone is 285 MB in 22 s. git downloads a missing content when a
+# checkout needs it, so a checkout runs under the same limits as a clone. A
+# host that does not know the filter sends everything.
 GIT_CLONE_BASE = [*GIT, "-c", "http.postBuffer=524288000", "clone",
-                  "--single-branch"]
+                  "--single-branch", "--filter=blob:none"]
 
 
 class RepoTooLargeError(RuntimeError):
@@ -353,9 +358,9 @@ def fetch_with_limit(repo_dir, *refspecs, max_mb=None, timeout=180, poll_seconds
         repo_dir, max_mb, timeout, poll_seconds)
 
 
-def reset_with_limit(repo_dir, ref, max_mb=None, timeout=60, poll_seconds=2.0):
-    """`git reset --hard`, under the same cap: a small, well compressed fetch
-    can unpack into a very large tree."""
+def reset_with_limit(repo_dir, ref, max_mb=None, timeout=180, poll_seconds=2.0):
+    """`git reset --hard`, under the same cap. It downloads the contents the
+    clone lacks, and a small fetch can unpack into a very large tree."""
     _run_watched([*GIT, "-C", repo_dir, "reset", "--hard", "--quiet", ref],
                  repo_dir, max_mb, timeout, poll_seconds)
 

@@ -41,6 +41,7 @@ def origin(tmp_path, monkeypatch):
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(repo, "config", "uploadpack.allowFilter", "true")
 
     def commit(name, body):
         (repo / name).write_text(body, encoding="utf-8")
@@ -90,6 +91,16 @@ def test_any_commit_can_be_scanned_and_the_next_scan_is_the_branch_again(origin)
         report, files = scan(sha)
         assert report["commit_sha"] == (sha or new)
         assert files == expected
+
+
+def test_a_clone_has_the_whole_history_without_the_old_contents(origin, tmp_path):
+    scan, old, _new, side, *_ = origin
+    scan()
+    clone = next((tmp_path / "clones").iterdir())
+    assert _git(clone, "cat-file", "-t", old) == "commit"
+    assert _git(clone, "config", "remote.origin.partialclonefilter") == "blob:none"
+    # The commit of another branch brings a file the clone has never had.
+    assert scan(side)[1] == ["old.py", "side.py"]
 
 
 def test_a_commit_that_no_branch_or_tag_has_is_refused(origin):

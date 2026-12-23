@@ -116,3 +116,29 @@ def test_prior_store_roundtrip(tmp_path, monkeypatch):
 if __name__ == "__main__":
     import sys
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_a_clone_without_old_contents_is_enough_to_compare(tmp_path):
+    """Clones leave out old file contents, and git downloads one it misses,
+    outside every limit of a scan. Comparing two commits must not need any."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q")
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    body = "".join(f"value_{n} = {n}\n" for n in range(60))
+    (origin / "before.py").write_text(body, encoding="utf-8")
+    (origin / "same.py").write_text("x = 1\n", encoding="utf-8")
+    _git(origin, "add", ".")
+    _git(origin, "commit", "-qm", "one")
+    old = incremental.head_sha(str(origin))
+    # A rename with an edit: git reads both contents to recognise one.
+    (origin / "before.py").rename(origin / "after.py")
+    (origin / "after.py").write_text(body + "more = 1\n", encoding="utf-8")
+    _git(origin, "add", "-A")
+    _git(origin, "commit", "-qm", "two")
+
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", "--filter=blob:none", origin.as_uri(), str(clone))
+    origin.rename(tmp_path / "gone")
+
+    assert incremental.changed_files(str(clone), old) == {"before.py", "after.py"}
