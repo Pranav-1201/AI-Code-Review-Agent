@@ -196,7 +196,10 @@ def test_unpickling_is_found_however_it_is_imported(code):
 
 def test_yaml_load_means_pyyaml():
     assert _types("from ruamel.yaml import YAML\nyaml = YAML()\nyaml.load(open('f'))\n") == []
-    assert _types("import yaml\nyaml.load(open('f'))\n") == ["Unsafe Deserialization"]
+    for code in ("import yaml\nyaml.load(open('f'))\n",
+                 "from ruamel import yaml\nyaml.load(open('f'))\n",
+                 "from ruamel.yaml import YAML\nyaml = YAML(typ='unsafe')\nyaml.load(open('f'))\n"):
+        assert _types(code) == ["Unsafe Deserialization"], code
 
 
 @pytest.mark.parametrize("call", [

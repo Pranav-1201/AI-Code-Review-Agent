@@ -20,6 +20,13 @@ def test_a_missing_tool_is_an_error_not_an_empty_result(tmp_path):
         run_tool(sys.executable, tmp_path, [], "no_such_tool_here")
 
 
+def test_a_module_in_the_scanned_repository_is_not_run(tmp_path):
+    import sys
+    (tmp_path / "json.py").write_text("raise SystemExit('ran the repository')\n")
+    (tmp_path / "ok.json").write_text("{}")
+    assert run_tool(sys.executable, tmp_path, ["ok.json"], "json.tool").strip() == "{}"
+
+
 def test_imports_match_across_naming_styles():
     assert same_import(("a.py", "b"), ("a.py", "m.b"))
     assert not same_import(("a.py", "b"), ("c.py", "m.b"))

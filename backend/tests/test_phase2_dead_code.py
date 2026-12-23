@@ -6,6 +6,7 @@ worded, and that an old analyzer's results are not served after an upgrade.
 """
 
 import json
+import time
 
 import pytest
 
@@ -121,6 +122,18 @@ except ImportError:
 ])
 def test_other_uses_seen_in_real_code(code):
     assert DeadCodeDetector().analyze(code, file_path="m.py")["unused_imports"] == []
+
+
+@pytest.mark.parametrize("code", [
+    # A long quoted type, reachable through 80 nested holders.
+    "x: " + "Optional[" * 80 + "'" + "a|" * 60000 + "a'" + "]" * 80 + "\n",
+    # A long try body, compared once and not once for each handler.
+    "try:\n" + "    import a\n" * 9000 + "except ImportError:\n    pass\n" * 9000,
+], ids=["nested types", "many handlers"])
+def test_hostile_source_does_not_multiply_the_work(code):
+    start = time.perf_counter()
+    DeadCodeDetector().analyze(code, file_path="m.py")
+    assert time.perf_counter() - start < 5
 
 
 def test_a_compatibility_import_is_not_unused():

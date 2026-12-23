@@ -221,6 +221,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
         # which on real repositories was every command-injection finding.
         self._module_aliases: dict[str, str] = {}   # local name -> module
         self._name_bindings: dict[str, str] = {}    # local name -> "module.attr"
+        self._yaml_is_safe_object = False           # `yaml = YAML()`
 
         # PHASE G / S3: names bound exactly once to a list literal, so that
         # `cmd = ["git", "status"]` followed by `subprocess.run(cmd)` can be
@@ -289,6 +290,13 @@ class SecurityAnalyzer(ast.NodeVisitor):
                     if alias.name != "*":
                         local = alias.asname or alias.name
                         self._name_bindings[local] = f"{node.module}.{alias.name}"
+
+            elif (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                    and any(isinstance(t, ast.Name) and t.id == "yaml" for t in node.targets)):
+                made_by = getattr(node.value.func, "id", getattr(node.value.func, "attr", ""))
+                self._yaml_is_safe_object = made_by == "YAML" and not any(
+                    isinstance(n, ast.Constant) and n.value == "unsafe"
+                    for n in ast.walk(node.value))
 
     def bind_list_literals(self, tree: ast.AST) -> None:
         """Record names bound exactly ONCE to a list literal (PHASE G / S3).
@@ -736,9 +744,8 @@ class SecurityAnalyzer(ast.NodeVisitor):
                         self._report_unpickling(node, f"{module}.{attr}", line)
 
                     elif (module == "yaml"
-                          # `yaml = YAML()` is ruamel, which loads safely. The
-                          # name has to come from an import to mean PyYAML.
-                          and "yaml" in self._module_aliases.values()
+                          # `yaml = YAML()` is a ruamel object, safe by default.
+                          and not self._yaml_is_safe_object
                           and not _has_safe_yaml_loader(node)):
                         severity, desc, tb, conf = self._apply_taint(
                             node, "High",

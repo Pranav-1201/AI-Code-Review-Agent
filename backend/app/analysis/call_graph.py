@@ -293,6 +293,8 @@ _GENERIC_TYPES = {"Union", "Optional", "Callable", "Type", "type", "List", "list
                   "Dict", "dict", "Set", "set", "FrozenSet", "frozenset", "Tuple",
                   "tuple", "Sequence", "Mapping", "Iterable", "Iterator", "Awaitable"}
 
+_MAX_QUOTED_TYPE = 1000   # characters; anything longer is text, not a type
+
 
 def _string_type_names(tree: ast.AST) -> set:
     """Names used inside quoted annotations, cast() and TypeVar().
@@ -317,18 +319,25 @@ def _string_type_names(tree: ast.AST) -> set:
             holders.extend(node.args)
             holders.extend(kw.value for kw in node.keywords)
 
+    # Holders nest, as in Optional[Union["A", "B"]], so each node is visited
+    # once however many holders contain it.
     names: set = set()
-    for holder in holders:
-        if holder is None:
+    seen: set = set()
+    pending = [h for h in holders if h is not None]
+    while pending:
+        part = pending.pop()
+        if id(part) in seen:
             continue
-        for part in ast.walk(holder):
-            if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
-                continue
-            try:
-                quoted = ast.parse(part.value.strip(), mode="eval")
-            except (SyntaxError, ValueError):
-                continue
-            names.update(n.id for n in ast.walk(quoted) if isinstance(n, ast.Name))
+        seen.add(id(part))
+        pending.extend(ast.iter_child_nodes(part))
+        if not (isinstance(part, ast.Constant) and isinstance(part.value, str)
+                and len(part.value) <= _MAX_QUOTED_TYPE):
+            continue
+        try:
+            quoted = ast.parse(part.value.strip(), mode="eval")
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            continue
+        names.update(n.id for n in ast.walk(quoted) if isinstance(n, ast.Name))
     return names
 
 
@@ -373,10 +382,11 @@ def _compatibility_names(tree: ast.AST) -> set:
             chosen |= bound(node.body) & bound(node.orelse)
         if not isinstance(node, ast.Try):
             continue
+        tried = bound(node.body)
         for handler in node.handlers:
             caught = {getattr(n, "id", None) for n in ast.walk(handler.type)} if handler.type else set()
             if caught & {"ImportError", "ModuleNotFoundError"}:
-                chosen |= bound(node.body) & bound(handler.body)
+                chosen |= tried & bound(handler.body)
     return chosen
 
 

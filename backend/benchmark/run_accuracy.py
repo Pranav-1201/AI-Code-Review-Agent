@@ -34,7 +34,6 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,10 +41,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from backend.app.disk_guard import force_rmtree
+from backend.app.paths import cache_dir
 from backend.app.services.repo_analyzer import analyze_repository
 from backend.benchmark.run_benchmark import CORPUS, findings_from, load_json
 
-CACHE = Path(tempfile.gettempdir()) / "repograde_accuracy_repos"
+CACHE = cache_dir() / "accuracy"   # per user, unlike the shared temp directory
 LINE_TOL = 2
 
 # Only the types both tools look for. bandit's asserts, bare excepts and the
@@ -76,6 +76,8 @@ def clone(entry):
     if dest.exists():
         try:
             if git("rev-parse", "HEAD").stdout.strip() == entry["commit"]:
+                git("reset", "--quiet", "--hard")
+                git("clean", "--quiet", "-ffdx")
                 return dest
         except subprocess.CalledProcessError:
             pass
@@ -89,7 +91,9 @@ def clone(entry):
 
 def run_tool(python, repo, files, *args):
     """A tool's stdout over `files`, given relative to `repo`."""
-    done = subprocess.run([python, "-m", *args, *files], cwd=repo, text=True,
+    # -I, because -m would otherwise put `repo` on the import path, and a json.py
+    # in a repository being measured would run in place of the real one.
+    done = subprocess.run([python, "-I", "-m", *args, *files], cwd=repo, text=True,
                           capture_output=True, encoding="utf-8", errors="replace",
                           timeout=300)
     # These exit non-zero when they find something. A missing module or a crash
@@ -101,7 +105,9 @@ def run_tool(python, repo, files, *args):
 
 def norm(path):
     path = str(path).replace("\\", "/")
-    return path[2:] if path.startswith("./") else path
+    while path.startswith("./"):   # bandit adds one of its own
+        path = path[2:]
+    return path
 
 
 def yardsticks(python, repo, files):
@@ -151,7 +157,7 @@ def compare(entry, python):
     repo = clone(entry)
     reports = analyze_repository(str(repo))
     ours = [f for f in reports if f.get("language") == "Python" and f.get("is_code")]
-    files = [norm(f["file_path"]) for f in ours]
+    files = ["./" + norm(f["file_path"]) for f in ours]   # never read as an option
     imports, functions, (security, confirms), complexity = yardsticks(python, repo, files)
     found = findings_from(ours)
 

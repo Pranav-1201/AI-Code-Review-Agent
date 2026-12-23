@@ -22,7 +22,7 @@ it.** Decision D39 has the reasons, `docs/ACCURACY.md` the measurements.
   own. **Changing a detector means raising `ANALYZER_VERSION`** in
   `incremental.py`; without it a re-scan serves stored results.
 
-Measured this session: pytest **613 passed / 7 skipped**, vitest **191 passed /
+Measured this session: pytest **616 passed / 7 skipped**, vitest **191 passed /
 23 files**, lint 0, `tsc -b` exit 0, build clean, Playwright **26 passed**, both
 benchmark gates pass with no threshold lowered.
 
