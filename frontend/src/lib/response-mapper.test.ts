@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { dependencyState } from "./dependencies";
-import { mapApiResponse, getDisplayName } from "./response-mapper";
+import { mapApiResponse } from "./response-mapper";
 import type { FileAnalysis } from "./types";
 
 const REPO = "https://github.com/acme/widget";
@@ -246,21 +246,6 @@ describe("mapApiResponse — degenerate input", () => {
     expect(report.summary.avg_score).toBe(0);
     expect(report.repoName).toBe("repository");
     expect(typeof report.summary.healthScore).toBe("number");
-  });
-});
-
-describe("getDisplayName", () => {
-  const file = (path: string): FileAnalysis =>
-    ({ name: path.split("/").pop()!, path } as FileAnalysis);
-
-  it("returns the bare basename when it is unique", () => {
-    const files = [file("src/alpha.py"), file("src/beta.py")];
-    expect(getDisplayName(files[0], files)).toBe("alpha.py");
-  });
-
-  it("qualifies with the parent directory when basenames collide", () => {
-    const files = [file("api/models.py"), file("web/models.py")];
-    expect(getDisplayName(files[0], files)).toBe("api/models.py");
   });
 });
 

@@ -58,7 +58,7 @@ export function SummarySection({ report }: { report: ScanReport }) {
             <div>
               <p className={`text-2xl font-bold ${health.className}`}>{health.word}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {plural(findings.length, "finding")} in {plural(summary.files_with_issues, "file")},
+                {plural(findings.length, "finding")} in {plural(new Set(findings.map((f) => f.filePath)).size, "file")},
                 out of {plural(summary.files, "file")} and {plural(summary.totalLines, "line")}.
                 {summary.production_files != null &&
                   ` The score uses the ${plural(summary.production_files, "production file")} only.`}
@@ -86,7 +86,10 @@ export function SummarySection({ report }: { report: ScanReport }) {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-lg">Where to start</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-lg">Where to start</CardTitle>
+            <p className="text-sm text-muted-foreground">The worst findings in production files.</p>
+          </CardHeader>
           <CardContent>
             {first.length === 0 ? (
               <p className="text-sm text-muted-foreground">No findings in production files.</p>
@@ -97,9 +100,9 @@ export function SummarySection({ report }: { report: ScanReport }) {
                     <SeverityBadge severity={group.severity} />
                     <div className="min-w-0 text-sm">
                       <p>{group.title}</p>
-                      <p className="break-all font-mono text-xs text-muted-foreground">
+                      <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                         <Link className="underline underline-offset-2" to={viewLink("files", { file: group.items[0].filePath ?? "" })}>
-                          {group.items[0].filePath}
+                          {group.items[0].filePath}{group.items[0].line && `:${group.items[0].line}`}
                         </Link>
                         {group.items.length > 1 && ` and ${plural(group.items.length - 1, "more place")}`}
                       </p>
@@ -112,7 +115,10 @@ export function SummarySection({ report }: { report: ScanReport }) {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-lg">Findings by severity</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-lg">Findings by severity</CardTitle>
+            <p className="text-sm text-muted-foreground">In all files, tests included.</p>
+          </CardHeader>
           <CardContent>
             {bySeverity.length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
               <ul className="space-y-1">

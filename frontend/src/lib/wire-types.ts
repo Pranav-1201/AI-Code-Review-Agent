@@ -36,14 +36,6 @@ export interface WireSecurityFinding extends WireIssue {
   fix?: string;
 }
 
-export interface WireDuplicate {
-  file?: string;
-  file2?: string;
-  path?: string;
-  similarity?: number;
-  score?: number;
-}
-
 export interface WireFile {
   name?: string;
   file_name?: string;
@@ -64,9 +56,6 @@ export interface WireFile {
   cyclomaticComplexity?: number;
   max_cyclomatic_complexity?: number;
   maxCyclomaticComplexity?: number;
-  max_loop_depth?: number;
-  maxNestingDepth?: number;
-  branches?: number;
   complexity?: string;
   time_complexity?: string;
   breakdown?: Record<string, number>;
@@ -104,7 +93,6 @@ export interface WireFile {
 
   language?: string;
   lang?: string;
-  duplicates?: WireDuplicate[];
 
   documentation_coverage?: number;
   documentationCoverage?: number;

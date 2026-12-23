@@ -8,6 +8,8 @@ export interface FindingFilter {
   severity?: string;
   category?: string;
   text?: string;
+  /** "production" or "tests". */
+  scope?: string;
 }
 
 export interface FindingGroup {
@@ -28,11 +30,16 @@ export function filterFindings(findings: FindingView[], filter: FindingFilter): 
   return findings.filter((f) =>
     (!filter.severity || f.severity === filter.severity) &&
     (!filter.category || f.category === filter.category) &&
+    (!filter.scope || (filter.scope === "tests") === Boolean(f.inTests)) &&
     (!text || `${f.title}\n${f.filePath}`.toLowerCase().includes(text)));
 }
 
 // A measurement, as in "complexity (35)", but not a digit in a name like h11.
 const NUMBER = /(?<![\w.-])\d+(?:\.\d+)?(?![\w-])/g;
+
+/** "Complexity (35): 91 branches" as "Complexity: … branches". */
+const withoutMeasurements = (title: string) =>
+  title.replace(/ \([^()]*\)/g, (part) => (part.search(NUMBER) < 0 ? part : "")).replace(NUMBER, "…");
 
 /**
  * The same finding in many places is one entry with a list of places. Numbers
@@ -51,7 +58,7 @@ export function groupFindings(findings: FindingView[]): FindingGroup[] {
       });
       continue;
     }
-    if (group.title !== finding.title) group.title = general;
+    if (group.title !== finding.title) group.title = withoutMeasurements(finding.title);
     group.items.push(finding);
   }
   return [...groups.values()].sort((a, b) =>

@@ -112,9 +112,9 @@
 	#
 	# `path` with multiple arguments is a logical OR. A match is exact unless it
 	# ends in "*": /scans is a route, /scans/anything is not.
-	@spa path / /results /overview /file-analysis /security /quality 		/dependencies /duplicates /ai-suggestions /health /issues 		/visualizations /history /export /r/* /repo/* /example/* /scans
+	@spa path / /r/* /repo/* /example/* /scans
 
-	# Known routes get the SPA shell, so a refresh on /history still works.
+	# Known routes get the SPA shell, so a refresh on /scans still works.
 	# `rewrite`, not `try_files`: we already know the answer is index.html, and
 	# try_files is precisely the catch-all that made every unknown URL a 200.
 	handle @spa {

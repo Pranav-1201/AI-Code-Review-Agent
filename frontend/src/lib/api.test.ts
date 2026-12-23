@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listScans, resolveApiKey, startAndStreamScan, startScan, streamUrl } from "./api";
+import { listScans, resolveApiKey, startScan, streamUrl, watchScan } from "./api";
 
 // D36: the key reaches a deployed browser at runtime through /config.js, which
 // sets window.__ACRA_CONFIG__. VITE_API_KEY is only a local-development
@@ -103,10 +103,9 @@ describe("the time limit and the queue", () => {
   afterEach(() => vi.useRealTimers());
 
   async function start(poll?: () => Response) {
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) =>
-      init?.method === "POST" ? reply({ scan_id: "s1" }) : poll!()));
+    vi.stubGlobal("fetch", vi.fn(async () => poll!()));
     const outcome = vi.fn();
-    startAndStreamScan("https://github.com/a/b").then(
+    watchScan("s1", () => {}, new AbortController().signal).then(
       (value) => outcome("done", value), (err: Error) => outcome("failed", err.message));
     await vi.advanceTimersByTimeAsync(0);
     return outcome;
@@ -132,7 +131,7 @@ describe("the time limit and the queue", () => {
     await vi.advanceTimersByTimeAsync(30 * MINUTE);
     source.onerror();
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(outcome).toHaveBeenCalledWith("done", { scanId: "s1", result: { files: [] } });
+    expect(outcome).toHaveBeenCalledWith("done", { status: "complete", result: { files: [] } });
   });
 
   it("shows the server's own words when a limit is reached", async () => {

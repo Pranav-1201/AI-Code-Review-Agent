@@ -159,8 +159,7 @@ function scanClock() {
 
 const timedOut = () => new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 60_000} minutes`);
 
-// Poll a scan to completion. Shared by the SSE fallback and the legacy
-// startAndPollScan wrapper.
+// Poll a scan to completion, where a stream is not available.
 async function pollScanResult(
   scanId: string,
   onProgress?: (status: WireScanStatus) => void,
@@ -184,16 +183,6 @@ async function pollScanResult(
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
-}
-
-// Start Scan AND Wait Until Complete via polling. Kept for backward
-// compatibility and used as the SSE fallback path below.
-export async function startAndPollScan(
-  repoPath: string,
-  onProgress?: (status: WireScanStatus) => void
-) {
-  const scanId = await startScan(repoPath);
-  return pollScanResult(scanId, onProgress);
 }
 
 // Subscribe to a scan over Server-Sent Events (Item E). One long-lived
@@ -303,16 +292,6 @@ export async function getLatestScan(address: string, signal?: AbortSignal): Prom
   if (response.status === 404) return null;
   if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
   return (await response.json()).scan_id;
-}
-
-// Start Scan AND stream progress to completion (SSE, with polling fallback).
-export async function startAndStreamScan(
-  repoPath: string,
-  onProgress?: (status: WireScanStatus) => void,
-  commit?: string
-) {
-  const scanId = await startScan(repoPath, commit);
-  return { scanId, result: await streamScanResult(scanId, onProgress) };
 }
 
 // One file's source and suggested edits. The report leaves them out.

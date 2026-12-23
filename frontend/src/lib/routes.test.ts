@@ -49,7 +49,7 @@ describe("Caddyfile / routes.ts agreement", () => {
 
     // Sorted so the failure output is a readable diff rather than an ordering
     // argument — the Caddyfile groups paths for line length, routes.ts orders
-    // them for the sidebar, and neither order is wrong.
+    // them for the top bar, and neither order is wrong.
     expect([...caddyPaths].sort()).toEqual([...appPaths].sort());
   });
 

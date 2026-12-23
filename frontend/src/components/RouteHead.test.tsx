@@ -27,9 +27,9 @@ describe("RouteHead", () => {
   });
 
   it("titles every other route as page then product", () => {
-    renderAt("/security");
+    renderAt("/scans");
 
-    expect(document.title).toBe(`Security Report · ${SITE_NAME}`);
+    expect(document.title).toBe(`My scans · ${SITE_NAME}`);
   });
 
   it("gives every route in the table a distinct, non-empty title", () => {

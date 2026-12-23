@@ -26,8 +26,6 @@ export function FileDetails({ report, file }: { report: ScanReport; file: FileAn
   const url = sourceUrl(report.repoUrl, report.commitSha, file.path);
   const facts = [
     ["Worst function complexity", file.maxCyclomaticComplexity],
-    ["Deepest loop nesting", file.maxNestingDepth],
-    ["Branches", file.branches],
     ["Lines", file.linesOfCode],
     ["Documented", `${file.documentationCoverage}%`],
   ];
@@ -42,7 +40,7 @@ export function FileDetails({ report, file }: { report: ScanReport; file: FileAn
           <span className={`font-mono text-2xl font-bold ${scoreClass(file.score)}`}>{file.score}<span className="text-sm">/100</span></span>
         </CardHeader>
         <CardContent className="space-y-4">
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {facts.map(([name, value]) => (
               <div key={name}>
                 <dt className="text-xs text-muted-foreground">{name}</dt>
@@ -53,7 +51,7 @@ export function FileDetails({ report, file }: { report: ScanReport; file: FileAn
           {file.explanation && (
             <div>
               <ExplanationSourceBadge source={file.explanationSource} />
-              <div className="prose prose-sm mt-2 max-w-none text-foreground dark:prose-invert">
+              <div className="mt-2 text-sm leading-relaxed [&_code]:text-xs [&_h3]:mt-3 [&_h3]:font-semibold [&_p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5">
                 <ReactMarkdown rehypePlugins={[rehypeSanitize]}>{file.explanation}</ReactMarkdown>
               </div>
             </div>

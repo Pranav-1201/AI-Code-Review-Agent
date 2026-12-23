@@ -72,7 +72,7 @@ export function StructureSection({ report }: { report: ScanReport }) {
           <CardHeader>
             <CardTitle className="text-lg">Most imported modules</CardTitle>
             <p className="text-sm text-muted-foreground">
-              How many files of this repository import each one. A change here reaches the furthest.
+              How many files of this repository import each module, its own or from a package.
             </p>
           </CardHeader>
           <CardContent>

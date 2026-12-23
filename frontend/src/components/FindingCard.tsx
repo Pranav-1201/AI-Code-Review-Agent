@@ -58,6 +58,7 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
       {finding.category && (
         <Badge variant="outline" className="text-[10px]">{finding.category}</Badge>
       )}
+      {finding.inTests && <Badge variant="outline" className="text-[10px]">test file</Badge>}
       <TrustBoundaryBadge trustBoundary={finding.trustBoundary} />
       {finding.confidence !== undefined && (
         <Badge variant="outline" className="text-[10px] border-primary/20 text-primary/80">
@@ -123,7 +124,7 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
           <CollapsibleTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-start gap-2 text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="flex min-h-6 w-full items-start gap-2 text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span className="text-sm font-semibold flex-1">{finding.title}</span>
               <ChevronDown

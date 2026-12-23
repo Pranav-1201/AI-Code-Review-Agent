@@ -49,7 +49,7 @@ describe("a report at its address", () => {
     open();
     expect(await screen.findByRole("heading", { level: 1, name: "acme/widget" })).toBeInTheDocument();
     expect(screen.getByText(SHA.slice(0, 7))).toBeInTheDocument();
-    expect(document.title).toMatch(/^acme\/widget/);
+    await waitFor(() => expect(document.title).toMatch(/^acme\/widget/));
   });
 
   it("states the count, groups the same finding, and names whole paths", async () => {

@@ -77,8 +77,6 @@ const TEXT_PAIRS: [string, string][] = [
   ["muted-foreground", "background"],
   ["accent-foreground", "accent"],
   ["destructive-foreground", "destructive"],
-  ["sidebar-foreground", "sidebar-background"],
-  ["sidebar-accent-foreground", "sidebar-accent"],
   ["warning-foreground", "warning"],
   ["info-foreground", "info"],
   ["success-foreground", "success"],
@@ -90,11 +88,6 @@ const UI_PAIRS: [string, string][] = [
   ["primary", "card"],
   ["accent", "card"],
   ["destructive", "card"],
-  ["chart-1", "card"],
-  ["chart-2", "card"],
-  ["chart-3", "card"],
-  ["chart-4", "card"],
-  ["chart-5", "card"],
 ];
 
 describe.each([["light", ":root"], ["dark", ".dark"]])(

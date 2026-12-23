@@ -57,8 +57,6 @@ export interface FileAnalysis {
 
   cyclomaticComplexity: number;
   maxCyclomaticComplexity: number;
-  maxNestingDepth: number;
-  branches: number;
 
   /** Estimated time-complexity string (e.g. "O(n)"), from the backend. */
   complexity?: string;
@@ -83,8 +81,6 @@ export interface FileAnalysis {
   suggestedEditCount?: number;
 
   language: string;
-
-  duplicates?: { file: string; similarity: number }[];
 
   documentationCoverage: number;
 
@@ -257,28 +253,4 @@ export interface ScanReport {
   example?: boolean;
 
   changes?: ScanChanges;
-}
-
-export interface ScanHistoryItem {
-
-  id: string;
-
-  repoName: string;
-
-  repoUrl: string;
-
-  timestamp: string;
-
-  healthScore: number;
-
-  filesAnalyzed: number;
-
-  issuesFound: number;
-}
-
-export interface TestResult {
-  name: string;
-  status: "passed" | "failed" | "skipped";
-  duration: number;
-  module: string;
 }

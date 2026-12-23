@@ -376,17 +376,23 @@ jobs:
 
           # A real client-side route has no file on disk and must still return
           # the shell, so a refresh or a shared link works.
-          echo "--- GET /history (client-side route) ---"
-          code=$(curl -fsS -o /dev/null -w '%{http_code}' http://localhost/history)
-          test "$code" = "200" || { echo "FAIL: /history should serve the SPA shell, got $code" >&2; exit 1; }
-          echo "$code"
+          for path in /scans /r/00000000-0000-4000-8000-000000000000 /repo/github.com/acme/widget /example/click; do
+            echo "--- GET $path (client-side route) ---"
+            code=$(curl -s -o /tmp/route.html -w '%{http_code}' "http://localhost$path")
+            test "$code" = "200" || { echo "FAIL: $path should serve the SPA shell, got $code" >&2; exit 1; }
+            grep -q 'id="root"' /tmp/route.html || { echo "FAIL: $path did not serve the SPA shell" >&2; exit 1; }
+          done
+
+          echo "--- GET /examples/click.json (stored example report) ---"
+          curl -fsS http://localhost/examples/click.json | head -c 60 | grep -q pallets/click \
+            || { echo "FAIL: the example report is not served" >&2; exit 1; }
 
           # This assertion used to expect 200 and deliberately now expects 404.
-          # The @spa matcher is exact, not a prefix: /history is a route and
-          # /history/deep-link is not. Serving the shell for it is what made
+          # /scans is matched exactly, not as a prefix: it is a route and
+          # /scans/deep-link is not. Serving the shell for it is what made
           # every mistyped URL an indexable duplicate.
-          echo "--- GET /history/deep-link (NOT a route) ---"
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/history/deep-link)
+          echo "--- GET /scans/deep-link (NOT a route) ---"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/scans/deep-link)
           test "$code" = "404" || { echo "FAIL: an unknown sub-path should 404, got $code" >&2; exit 1; }
           echo "$code"
 
@@ -447,6 +453,11 @@ jobs:
           echo "--- protected route without the key: 401 ---"
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/api/scans)
           test "$code" = "401" || { echo "FAIL: /api/scans without a key returned $code" >&2; exit 1; }
+
+          echo "--- the badge without the key: 200, as an image ---"
+          type=$(curl -fsS -o /tmp/badge.svg -w '%{content_type}' http://localhost/api/badge/github.com/acme/widget.svg)
+          case "$type" in image/svg+xml*) ;; *) echo "FAIL: the badge is served as $type" >&2; exit 1;; esac
+          grep -q '<svg' /tmp/badge.svg || { echo "FAIL: the badge is not an SVG" >&2; exit 1; }
 
           echo "--- protected route with the key: 200 ---"
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $API_KEY" http://localhost/api/scans)

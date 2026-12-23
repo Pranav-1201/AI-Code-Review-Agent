@@ -12,7 +12,7 @@ describe("groupFindings", () => {
       finding("Unused import: h11"), finding("Unused import: h2"),
     ]);
     expect(groups.map((g) => [g.title, g.items.length])).toEqual([
-      ["Complexity (N)", 2], ["Unused import: h11", 1], ["Unused import: h2", 1],
+      ["Complexity", 2], ["Unused import: h11", 1], ["Unused import: h2", 1],
     ]);
   });
 
@@ -35,5 +35,11 @@ describe("filterFindings", () => {
     expect(filterFindings(all, { category: "security" })).toHaveLength(0);
     expect(filterFindings(all, { text: " SRC/Y " })[0].title).toBe("exec");
     expect(filterFindings(all, {})).toHaveLength(2);
+  });
+
+  it("tells test files from the rest", () => {
+    const mixed = [finding("a"), { ...finding("b"), inTests: true }];
+    expect(filterFindings(mixed, { scope: "tests" }).map((f) => f.title)).toEqual(["b"]);
+    expect(filterFindings(mixed, { scope: "production" }).map((f) => f.title)).toEqual(["a"]);
   });
 });

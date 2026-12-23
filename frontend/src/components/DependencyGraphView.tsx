@@ -38,7 +38,7 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
     const keptIds = new Set(kept.map((n) => n.id));
 
     const SIZE = 640;
-    const R = 250;
+    const R = 190;
     const center = SIZE / 2;
     const pos = new Map<string, { x: number; y: number }>();
     kept.forEach((n, i) => {
@@ -78,7 +78,7 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
     <div className="w-full">
       <svg
         viewBox={`0 0 ${SIZE} ${SIZE}`}
-        className="w-full max-h-[560px]"
+        className="w-full max-h-[560px] overflow-visible"
         role="img"
         aria-label="Interactive module dependency graph"
       >
@@ -111,7 +111,10 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
           const deg = degree.get(n.id) ?? 0;
           const r = 5 + (deg / maxDeg) * 9;
           const active = nodeActive(n.id);
-          const labelRight = p.x >= center;
+          // Each label points away from the centre. Side by side, they would lie
+          // on top of each other at the top and the bottom of the circle.
+          const right = p.x >= center;
+          const turn = Math.atan2(p.y - center, p.x - center) * (180 / Math.PI) + (right ? 0 : 180);
           return (
             <g
               key={n.id}
@@ -127,9 +130,10 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
                 className={hovered === n.id ? "fill-primary" : "fill-primary/60"}
               />
               <text
-                x={labelRight ? p.x + r + 4 : p.x - r - 4}
-                y={p.y + 3}
-                textAnchor={labelRight ? "start" : "end"}
+                transform={`translate(${p.x} ${p.y}) rotate(${turn})`}
+                x={right ? r + 4 : -r - 4}
+                y={3}
+                textAnchor={right ? "start" : "end"}
                 className="fill-muted-foreground"
                 fontSize={10}
                 fontFamily="'JetBrains Mono', monospace"

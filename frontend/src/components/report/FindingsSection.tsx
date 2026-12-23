@@ -26,6 +26,7 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
     severity: params.get("severity") ?? "",
     category: params.get("type") ?? "",
     text: params.get("q") ?? "",
+    scope: params.get("in") ?? "",
   };
   const filterKey = Object.values(filter).join("\n");
   const [more, setMore] = useState({ filterKey, groups: GROUPS });
@@ -63,6 +64,13 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
               <option value="">All types</option>
               {categories.map((c) => <option key={c}>{c}</option>)}
             </select>
+            {all.some((f) => f.inTests) && (
+              <select aria-label="Files" value={filter.scope} onChange={(e) => set("in", e.target.value)} className={selectClass}>
+                <option value="">All files</option>
+                <option value="production">Without test files</option>
+                <option value="tests">Test files only</option>
+              </select>
+            )}
           </div>
           <p role="status" className="text-sm text-muted-foreground">
             {found.length === all.length
