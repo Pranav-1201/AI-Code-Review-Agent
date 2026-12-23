@@ -10,6 +10,7 @@
 # The checks mirror exactly what is run by hand before a commit:
 #   pytest                          backend suite
 #   run_benchmark.py --gate         detector precision/recall regression gate
+#   eslint --max-warnings 0         frontend lint
 #   tsc -b                          frontend typecheck
 #   vite build                      frontend production build
 #   vitest run                      frontend unit tests
@@ -129,7 +130,7 @@ jobs:
         run: python backend/benchmark/run_benchmark.py --gate
 
   frontend:
-    name: Frontend (typecheck + build)
+    name: Frontend (lint + typecheck + build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -150,6 +151,12 @@ jobs:
         # `ci` not `install`: installs exactly the lockfile and fails if
         # package.json and package-lock.json have drifted apart.
         run: npm ci
+
+      - name: Lint
+        # Warnings fail too (--max-warnings 0 lives in the npm script, so the
+        # local command and this gate cannot disagree). Lint was absent from CI
+        # until 2026-12 and had drifted to 40 errors without anyone noticing.
+        run: npm run lint
 
       - name: Typecheck
         # `tsc -b`, not `tsc --noEmit`: the root tsconfig.json is solution-style
