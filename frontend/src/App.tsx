@@ -65,7 +65,7 @@ const App = () => (
     <QueryClientProvider client={queryClient}>
     <TooltipProvider.Provider>
       <Toaster richColors position="top-right" />
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <ScanProvider>
           {/* One head manager for every route, rather than a call in each of
               the 15 pages — the metadata already lives centrally in routes.ts,

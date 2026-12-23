@@ -7,12 +7,7 @@ import { ROUTES, SITE_NAME } from "@/lib/routes";
 
 function renderAt(pathname: string) {
   return render(
-    <MemoryRouter
-      initialEntries={[pathname]}
-      // Match App.tsx, so the suite does not print v7 upgrade warnings that
-      // the real router has already opted into.
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
+    <MemoryRouter initialEntries={[pathname]}>
       <RouteHead />
     </MemoryRouter>,
   );
