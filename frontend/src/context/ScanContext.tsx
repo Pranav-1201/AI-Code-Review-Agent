@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { ScanReport, ScanHistoryItem } from "@/lib/types";
 import { startAndStreamScan, listScans } from "@/lib/api";
 import { mapApiResponse } from "@/lib/response-mapper";
+import type { WireReport } from "@/lib/wire-types";
 import { mockScanReport, mockScanHistory } from "@/lib/mock-data";
 import { toast } from "sonner";
 
@@ -45,7 +46,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     try {
       const rows = await listScans();
       setScanHistory(
-        rows.map((r: any): ScanHistoryItem => ({
+        rows.map((r): ScanHistoryItem => ({
           id: r.id,
           repoName: (r.repo || "").split("/").filter(Boolean).pop() || "repository",
           repoUrl: r.repo || "",
@@ -63,7 +64,6 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
   // Load persisted history once on mount so /history is populated on first load.
   useEffect(() => {
     refreshHistory();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const triggerScan = async (repoUrl: string) => {
@@ -80,13 +80,13 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
       console.log("Raw API Response:", rawData);
 
-      if (rawData && rawData.error) {
-        throw new Error(`Backend error: ${rawData.error}`);
-      }
-
-      const normalized = Array.isArray(rawData)
+      const normalized: WireReport = Array.isArray(rawData)
         ? { file_reports: rawData }
         : rawData;
+
+      if (normalized?.error) {
+        throw new Error(`Backend error: ${normalized.error}`);
+      }
 
       const files = normalized?.file_reports
                  ?? normalized?.reports
@@ -108,12 +108,12 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
       toast.success("Repository scan completed successfully");
 
-    } catch (err: any) {
+    } catch (err) {
 
       console.error("Scan failed:", err);
 
       const message =
-        err?.message || "Repository scan failed. Please try again.";
+        (err as Error | undefined)?.message || "Repository scan failed. Please try again.";
 
       setScanError(message);
 

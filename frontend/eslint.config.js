@@ -23,4 +23,16 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    // This rule only protects hot reload in development. The shadcn files
+    // export a component next to its style variants, and the two contexts
+    // export a provider next to its hook. Both are the usual shape, and the
+    // cost is a full reload when one of these files is edited.
+    files: [
+      "src/components/ui/**/*.tsx",
+      "src/context/ScanContext.tsx",
+      "src/context/ThemeContext.tsx",
+    ],
+    rules: { "react-refresh/only-export-components": "off" },
+  },
 );

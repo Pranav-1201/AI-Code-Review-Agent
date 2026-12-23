@@ -9,9 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { getSettings, saveSettings, resetSettings } from "@/lib/api";
+import type { WireSettings } from "@/lib/wire-types";
 
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<any>(null);
+  const [settings, setSettings] = useState<WireSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -59,8 +60,12 @@ export default function SettingsPage() {
     }
   };
 
-  const updateSection = (section: string, key: string, value: any) => {
-    setSettings((prev: any) => ({
+  const updateSection = (
+    section: keyof WireSettings,
+    key: string,
+    value: string | number | boolean | string[]
+  ) => {
+    setSettings((prev) => ({
       ...prev,
       [section]: {
         ...prev[section],
