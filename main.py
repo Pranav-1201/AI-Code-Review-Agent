@@ -105,9 +105,10 @@ app = FastAPI(
 # ----------------------------------------------------------
 #
 # ORDER MATTERS. Starlette runs the LAST-added middleware outermost, so CORS is
-# registered after auth on purpose: a 401 still comes back with CORS headers,
-# which is what lets the browser surface "unauthorized" instead of an opaque
-# network error.
+# registered after auth and the size limit on purpose: a 401 or a 413 still
+# comes back with CORS headers, which is what lets the browser surface the
+# reason instead of an opaque network error. The security headers go on last,
+# so that every response has them.
 
 
 @app.middleware("http")
@@ -140,6 +141,8 @@ async def require_api_key(request: Request, call_next):
     return await call_next(request)
 
 
+app.add_middleware(api_guard.BodySizeLimit)
+
 # Unlike the auth check above, this reads ALLOWED_ORIGINS exactly ONCE, at
 # import: CORSMiddleware wants a fixed origin list at construction time. Changing
 # the variable therefore needs a process restart, and monkeypatching it inside a
@@ -155,6 +158,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key"],
 )
+app.add_middleware(api_guard.SecurityHeaders)
 
 
 # ----------------------------------------------------------

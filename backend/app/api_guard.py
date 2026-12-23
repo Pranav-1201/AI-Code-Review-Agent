@@ -43,6 +43,9 @@ import os
 import re
 from urllib.parse import urlparse
 
+from starlette.datastructures import MutableHeaders
+from starlette.responses import JSONResponse
+
 from backend.app import rate_limit_store
 
 # Routes that must stay reachable without a key. Uptime monitors and container
@@ -346,3 +349,83 @@ def allowed_origins(raw=None):
         raw = os.getenv("ALLOWED_ORIGINS", "")
     origins = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
     return origins or list(DEFAULT_ORIGINS)
+
+
+# ----------------------------------------------------------
+# Every request and response
+# ----------------------------------------------------------
+
+# The largest real request is a vote with a 500-character key.
+MAX_BODY_BYTES = 64 * 1024
+
+
+class BodySizeLimit:
+    """Answer 413 to a request body over MAX_BODY_BYTES.
+
+    The body is read here, before the application, and counted as it arrives:
+    Content-Length is only what the client claims, and a chunked request has
+    none.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        claimed = dict(scope["headers"]).get(b"content-length", b"0")
+        size = int(claimed) if claimed.isdigit() else 0
+        messages = []
+        more = size <= MAX_BODY_BYTES
+        size = 0 if more else size
+        while more:
+            message = await receive()
+            messages.append(message)
+            size += len(message.get("body", b""))
+            more = message.get("more_body", False) and size <= MAX_BODY_BYTES
+
+        if size > MAX_BODY_BYTES:
+            response = JSONResponse(
+                status_code=413, content={"detail": "The request is too large."})
+            return await response(scope, receive, send)
+
+        async def replay():
+            return messages.pop(0) if messages else await receive()
+
+        await self.app(scope, replay, send)
+
+
+class SecurityHeaders:
+    """Headers for every API response, also when no proxy adds them.
+
+    A header the route has set itself is kept. The content policy is left off
+    HTML, because the only HTML here is the /docs page, which loads scripts.
+    """
+
+    HEADERS = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        # Reports can describe private code.
+        "Cache-Control": "no-store",
+    }
+    POLICY = "default-src 'none'; frame-ancestors 'none'"
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in self.HEADERS.items():
+                    headers.setdefault(name, value)
+                if not headers.get("content-type", "").startswith("text/html"):
+                    headers.setdefault("Content-Security-Policy", self.POLICY)
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)

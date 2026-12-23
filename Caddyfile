@@ -22,6 +22,12 @@
 	# /api/scan/{id}/stream, is_stream_path would not match, and SSE would fail
 	# with a 401 that looks like an auth bug rather than a routing bug.
 	handle_path /api/* {
+		# The API's own limit is the same (api_guard.MAX_BODY_BYTES). This one
+		# stops a large body before it crosses to the API.
+		request_body {
+			max_size 64KiB
+		}
+
 		reverse_proxy api:8000 {
 			# OVERWRITE, never append. api_guard.client_identity trusts the
 			# FIRST entry of X-Forwarded-For, and reverse_proxy's default is to
