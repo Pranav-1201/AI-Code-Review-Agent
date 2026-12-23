@@ -73,10 +73,13 @@ if [ -f "$DB_PATH" ]; then
 	echo "previous database moved aside: $aside"
 fi
 
-# Copy under an unpredictable name, then rename. A rename replaces whatever is at
-# the destination instead of following it, and the store is never half-written.
-incoming="$(mktemp "$db_dir/.restore.XXXXXX")"
-trap 'rm -f "$incoming"' EXIT
+# Prepare the file in a root-only directory BESIDE the data directory, then
+# rename it in. The app user can write inside $db_dir, so root must not reopen a
+# path there by name. A rename replaces whatever is at the destination instead of
+# following it, and the store is never half-written.
+staging="$(mktemp -d "$(dirname "$db_dir")/.restore.XXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+incoming="$staging/scan_states.db"
 cp "$SNAPSHOT" "$incoming"
 chmod 644 "$incoming"
 # This script runs as root and the API does not. Without this the restored
