@@ -141,6 +141,28 @@ def test_a_checkout_that_unpacks_past_the_limit_is_refused(origin, monkeypatch, 
     assert not clone.exists()
 
 
+def test_the_next_scan_says_what_is_new_and_does_not_guess_the_line(origin):
+    """A second call above the first moves it. Neither line is known to be new."""
+    scan, *_, repo = origin
+    call = "def run_{0}(name):\n    os.system('ls ' + name)\n"
+
+    def push(text):
+        (repo / "tool.py").write_text("import os\n" + text, encoding="utf-8")
+        _git(repo, "add", "tool.py")
+        _git(repo, "commit", "-q", "-m", "tool")
+
+    def new_security():
+        changes = scan()[0]["changes"]
+        assert (changes["gone_count"], changes["unreliable"]) == (0, [])
+        return [(f["file"], f["line"]) for f in changes["new"] if f["type"] == "security"]
+
+    assert "changes" not in scan()[0]
+    push(call.format("a"))
+    assert new_security() == [("tool.py", 3)]
+    push(call.format("b") + call.format("a"))
+    assert new_security() == [("tool.py", None)]
+
+
 def test_only_a_full_sha_is_accepted_and_it_reaches_the_scan(monkeypatch):
     from backend.app import api_guard
 

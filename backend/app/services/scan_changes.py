@@ -31,8 +31,13 @@ def _findings(report: Dict) -> Dict[tuple, List[Dict]]:
 
 
 def _missing(these: Dict, those: Dict) -> List[Dict]:
-    """The findings of `these` that `those` lacks, the worst first."""
-    extra = [finding for key, findings in these.items()
+    """The findings of `these` that `those` lacks, the worst first.
+
+    If the other scan has some of the same kind in the file, nothing tells which
+    of them is the extra one, so its line is left out.
+    """
+    extra = [{**finding, "line": None} if key in those else finding
+             for key, findings in these.items()
              for finding in findings[len(those.get(key, ())):]]
     return sorted(extra, key=lambda f: (
         _SEVERITY.get(str(f["severity"]).lower(), 4), f["file"], f["line"] or 0))
