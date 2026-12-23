@@ -134,7 +134,12 @@ def _argv_program_is_safe(argv: ast.List) -> bool:
     if program in _SHELL_PROGRAMS:
         return False
 
-    return not any(
+    return not _has_command_flag(argv)
+
+
+def _has_command_flag(argv: ast.List) -> bool:
+    """True when argv hands some program a "-c" style command string."""
+    return any(
         isinstance(element, ast.Constant)
         and isinstance(element.value, str)
         and element.value.lower() in _SHELL_COMMAND_FLAGS
@@ -524,17 +529,19 @@ class SecurityAnalyzer(ast.NodeVisitor):
     # untrusted-input sinks, so the marker is gone before suppression is decided.
 
     def _classify_subprocess_call(self, node: ast.Call) -> tuple[str, str]:
-        shell_true = any(
-            kw.arg == 'shell'
-            and isinstance(kw.value, ast.Constant)
-            and kw.value.value is True
-            for kw in node.keywords
-        )
+        keywords = {kw.arg: kw.value for kw in node.keywords}
+        shell = keywords.get('shell')
+        # Any truthy constant turns the shell on, `shell=1` included. A variable
+        # or a **mapping may do so, and that is not the same as no shell.
+        shell_true = isinstance(shell, ast.Constant) and bool(shell.value)
+        shell_undecided = (None in keywords if shell is None
+                           else not isinstance(shell, ast.Constant))
 
-        if not node.args:
+        arg0 = node.args[0] if node.args else keywords.get('args')
+        if arg0 is None:
+            if shell_true:
+                return 'High', 'shell=True with a command that is not visible at the call'
             return 'Low', 'subprocess call with no positional arguments'
-
-        arg0 = node.args[0]
 
         argv = self._resolve_argv(arg0)
 
@@ -564,10 +571,13 @@ class SecurityAnalyzer(ast.NodeVisitor):
         # Dynamic arg (ast.Name, ast.Call, ast.JoinedStr f-string, ast.BinOp, etc.)
         if shell_true:
             return 'High', 'dynamic argument with shell=True — command injection risk; sanitise all inputs'
-        if argv is not None and argv.elts and isinstance(argv.elts[0], ast.Constant):
-            # A literal program that _argv_program_is_safe refused to clear, so
-            # it is a shell or was handed a "-c" style flag. The rest of argv is
-            # a command line again.
+        if shell_undecided:
+            return 'Medium', 'dynamic argument to subprocess, and whether a shell runs it is decided elsewhere'
+        if argv is not None and argv.elts and (
+                isinstance(argv.elts[0], ast.Constant) or _has_command_flag(argv)):
+            # A literal program that _argv_program_is_safe refused to clear is a
+            # shell. A "-c" style flag means one too, even when the program is a
+            # variable. Either way argv holds a command line again.
             return 'Medium', 'dynamic argument to a command interpreter — it is run as a command line'
         # No shell: the caller can pick the program but cannot chain a second
         # command. bandit rates the same call Low (B603). Taint still raises it

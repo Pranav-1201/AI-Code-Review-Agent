@@ -83,6 +83,29 @@ setup(
         "urllib3": "runtime", "certifi": "runtime", "PySocks": "optional"}
 
 
+def test_setup_py_reads_only_the_setup_call(analyze):
+    deps = analyze(setup__py='''
+import setuptools
+other(install_requires=["decoy"])
+setuptools.setup(install_requires=["real"])
+setuptools.setup(install_requires=["second"])
+''')
+    assert set(deps) == {"real"}
+
+
+@pytest.mark.parametrize("lockfile, reader", [
+    ("requirements.lock", da._python_locked_versions),
+    ("package-lock.json", da._npm_locked_versions),
+])
+def test_oversized_lockfile_is_ignored(tmp_path, monkeypatch, lockfile, reader):
+    text = ("flask==3.0.0\n" if lockfile.endswith(".lock") else
+            '{"packages": {"node_modules/vite": {"version": "6.0.0"}}}')
+    (tmp_path / lockfile).write_text(text, encoding="utf-8")
+    assert reader(str(tmp_path))
+    monkeypatch.setattr(da, "MAX_LOCKFILE_BYTES", 5)
+    assert reader(str(tmp_path)) == {}
+
+
 # ---------------------------------------------------------- C5
 
 def test_most_complex_files_ranks_by_the_worst_function():
@@ -113,6 +136,14 @@ def _severity(call, prelude=""):
     # A shell, asked for one way or the other.
     ("subprocess.run(['sh', '-c', cmd])", "Medium"),
     ("subprocess.run(cmd, shell=True)", "High"),
+    ("subprocess.run(cmd, shell=1)", "High"),
+    ("subprocess.run(args=cmd, shell=True)", "High"),
+    ("subprocess.run(shell=True, **args)", "High"),
+    ("subprocess.run(cmd, shell=False)", "Low"),
+    # Not decidable from here, so not cleared either.
+    ("subprocess.run(cmd, shell=args)", "Medium"),
+    ("subprocess.run(cmd, **args)", "Medium"),
+    ("subprocess.run([cmd, '-c', args])", "Medium"),
 ])
 def test_subprocess_severity_follows_whether_a_shell_is_involved(call, severity):
     assert _severity(call) == [severity]

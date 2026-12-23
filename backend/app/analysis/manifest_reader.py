@@ -13,24 +13,26 @@ import tomllib
 from typing import Optional
 
 MAX_MANIFEST_BYTES = 1_000_000
+# Lockfiles list every transitive package, so real ones run to megabytes.
+MAX_LOCKFILE_BYTES = 20_000_000
 
 
-def is_readable_manifest(path) -> bool:
+def is_readable_manifest(path, max_bytes: int = MAX_MANIFEST_BYTES) -> bool:
     """A regular file, not a symlink, within the size limit."""
     try:
         return (os.path.isfile(path) and not os.path.islink(path)
-                and os.path.getsize(path) <= MAX_MANIFEST_BYTES)
+                and os.path.getsize(path) <= max_bytes)
     except OSError:
         return False
 
 
-def read_manifest(path) -> Optional[str]:
+def read_manifest(path, max_bytes: int = MAX_MANIFEST_BYTES) -> Optional[str]:
     """The file's text, or None if it should not or cannot be read."""
-    if not is_readable_manifest(path):
+    if not is_readable_manifest(path, max_bytes):
         return None
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as handle:
-            return handle.read(MAX_MANIFEST_BYTES)
+            return handle.read(max_bytes)
     except OSError:
         return None
 

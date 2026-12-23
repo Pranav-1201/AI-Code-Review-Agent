@@ -15,7 +15,7 @@ import urllib.error
 from typing import Optional
 
 from backend.app.analysis.manifest_reader import (
-    is_readable_manifest, read_manifest, read_toml, table)
+    MAX_LOCKFILE_BYTES, is_readable_manifest, read_manifest, read_toml, table)
 
 
 # ----------------------------------------------------------
@@ -292,13 +292,8 @@ def _python_locked_versions(repo_path: str) -> dict:
 
     for filename in ("requirements.lock", "uv.lock", "poetry.lock"):
         path = os.path.join(repo_path, filename)
-        if not os.path.exists(path):
-            continue
-
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as handle:
-                content = handle.read()
-        except OSError:
+        content = read_manifest(path, MAX_LOCKFILE_BYTES)
+        if content is None:
             continue
 
         if filename == "requirements.lock":
@@ -348,9 +343,8 @@ def _npm_locked_versions(repo_path: str) -> dict:
     lockfile yields {} — callers fall back to exact pins.
     """
     try:
-        with open(os.path.join(repo_path, "package-lock.json"),
-                  "r", encoding="utf-8", errors="ignore") as f:
-            data = json.load(f)
+        data = json.loads(read_manifest(
+            os.path.join(repo_path, "package-lock.json"), MAX_LOCKFILE_BYTES) or "")
     except Exception:
         return {}
 
@@ -636,10 +630,15 @@ def _parse_setup_py(path, add):
         except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
             return None
 
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        for keyword in node.keywords:
+    def is_setup(node):
+        return isinstance(node, ast.Call) and "setup" in (
+            getattr(node.func, "id", None), getattr(node.func, "attr", None))
+
+    # The first setup() only. Reading every call would evaluate a shared list
+    # once per call, which a hostile file can repeat thousands of times.
+    call = next(filter(is_setup, ast.walk(tree)), None)
+    if call is not None:
+        for keyword in call.keywords:
             if keyword.arg == "install_requires":
                 _add_requirements(add, literal(keyword.value), "runtime")
             elif keyword.arg == "setup_requires":
