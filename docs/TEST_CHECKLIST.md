@@ -54,6 +54,18 @@ cd frontend && npm run build
 `Visualizations` is currently 432.04 kB and `index` is 390.52 kB. A new chunk
 above ~250 kB deserves a look before it ships.
 
+### 5. Detector accuracy (after any change to a detector)
+
+```
+venv/Scripts/python.exe backend/benchmark/run_benchmark.py --gate
+<tools venv>/Scripts/python.exe -m pip install -r backend/benchmark/accuracy-tools.txt
+venv/Scripts/python.exe backend/benchmark/run_accuracy.py --gate --tools <tools venv>/Scripts/python.exe
+```
+
+**Expected:** `GATE PASSED` and `ACCURACY GATE PASSED`, about 70 seconds for the
+second. Never lower a floor to get past either. Raise `ANALYZER_VERSION` in
+`incremental.py` if the output changed.
+
 ---
 
 ## Targeted checks

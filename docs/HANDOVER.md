@@ -5,10 +5,31 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-23 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-1/ci-hygiene`, pushed and
-not merged. Pull request 4.
+`8e63d526` · **Branch at handover:** `phase-2/truth`, local only, not
+pushed.
 
-**2026-12-23 — Phase 1 (CI and hygiene) is built; CI is still to confirm it.**
+**2026-12-23 — Phase 2 (Truth) is built and passes locally. CI has not seen
+it.** Decision D39 has the reasons, `docs/ACCURACY.md` the measurements.
+
+- A re-scan of pallets/click at `656c391b` went from 72 unused imports and 22
+  unused functions to none of either. The one dependency listed is the real
+  one, and 59 of 86 files have no suggestions instead of a stock sentence.
+- `pyproject.toml` and `setup.py` are parsed, through `manifest_reader.py`.
+- Rankings use the worst function in a file. Dependencies with an unknown
+  version are "Not Compared".
+- `backend/benchmark/run_accuracy.py` compares the detectors with pyflakes,
+  vulture, bandit and radon on 14 pinned repositories. It is a CI job of its
+  own. **Changing a detector means raising `ANALYZER_VERSION`** in
+  `incremental.py`; without it a re-scan serves stored results.
+
+Measured this session: pytest **613 passed / 7 skipped**, vitest **191 passed /
+23 files**, lint 0, `tsc -b` exit 0, build clean, Playwright **26 passed**, both
+benchmark gates pass with no threshold lowered.
+
+**Next:** push and open the pull request when Pranav says so, then Phase 3.
+
+**2026-12-23 — Phase 1 (CI and hygiene) is merged** (pull request 4,
+`f7325de`), with CI, Audit and the image publish green on `main`.
 Pranav works on this project alone from now on. Decision D38 has the reasons.
 
 - Lint is clean (it was 40 errors, 11 warnings) and CI fails on any warning.
@@ -35,8 +56,6 @@ Playwright does not support; `main` had been red for the same reason since
 at random to bind port 443, because some runners have GitHub's own
 `outbound-proxy` on 127.0.0.2:443. CI now publishes HTTPS on 8443 through
 `HTTPS_HOST_PORT`; production still uses 443.
-
-**Next:** merge pull request 4 once it is green, then Phase 2.
 
 **2026-11-14 — a product audit and a new 8-phase plan exist (Claude Fable 5.2
 session `9a0b5231`). No code changed.** The public version is

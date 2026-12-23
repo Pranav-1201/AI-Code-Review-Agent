@@ -93,7 +93,11 @@ class Finding:
 # ----------------------------------------------------------
 
 def extract_findings(repo_path):
-    files = analyze_repository(str(repo_path))
+    return findings_from(analyze_repository(str(repo_path)))
+
+
+def findings_from(files):
+    """Normalise an analyze_repository() result, for callers that need both."""
     out = []
     sources = {}
     for f in files:

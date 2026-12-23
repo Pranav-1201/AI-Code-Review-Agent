@@ -1,0 +1,4 @@
+pyflakes==4.1.0
+bandit==1.9.4
+vulture==2.16
+radon==6.0.1

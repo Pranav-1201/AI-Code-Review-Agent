@@ -1,0 +1,28 @@
+{
+  "command_injection": {
+    "precision": 0.981,
+    "recall": 0.981
+  },
+  "complexity": {
+    "precision": 0.981
+  },
+  "dangerous_function": {
+    "precision": 0.818,
+    "recall": 1.0
+  },
+  "dead_function": {
+    "precision": 1.0
+  },
+  "dead_import": {
+    "precision": 1.0,
+    "recall": 0.869
+  },
+  "unsafe_deserialization": {
+    "precision": 1.0,
+    "recall": 1.0
+  },
+  "weak_crypto": {
+    "precision": 0.826,
+    "recall": 1.0
+  }
+}
