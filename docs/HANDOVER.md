@@ -22,10 +22,10 @@ from an address to a report.
 - Clones leave out old file contents (D46).
 - **The example reports are files** in `frontend/public/examples/`. Make them
   again after a change to the report's shape or a detector's wording.
-- CI's deploy job has new checks for the routes, the badge and the example. They
+- CI's deploy job has new checks for the routes, the badge, the example and git in the image. They
   have not run yet.
 
-Measured this session: pytest **755 passed / 8 skipped**, vitest **204 passed /
+Measured this session: pytest **756 passed / 8 skipped**, vitest **204 passed /
 20 files**, lint 0, `tsc -b` exit 0, Playwright **27 passed**, both benchmark
 gates pass with no threshold lowered.
 

@@ -34,10 +34,8 @@ score; the browser tests pass.
    counted, since one file can have the same finding twice. The report says when
    the comparison is unreliable: another analyzer version, or files left out of
    either scan.
-5. **Shallow clones (B13), last and only if measured to matter.** The plan says
-   GitHub tarball. A clone of depth 1 gives the same saving on every host and
-   needs no archive extraction. A scan of a chosen commit needs the history, so
-   it runs `fetch --unshallow` first.
+5. **Smaller clones (B13).** The plan says GitHub tarball. Built as a clone
+   without old file contents, which keeps the history (D46).
 
 ## Pages
 
@@ -49,8 +47,8 @@ score; the browser tests pass.
 | `/scans` | My scans |
 | `/example/:name` | A stored real report, labelled as an example |
 
-Method and the legal pages are Phase 7. Old paths redirect to `/`, because
-without a scan they never had content.
+Method and the legal pages are Phase 7. Old paths are gone without a redirect:
+the site was never deployed.
 
 - The report comes from the URL and the server (F1). The page moves to `/r/:id`
   as soon as the scan is accepted, so a reload during a scan loses nothing.
@@ -69,8 +67,8 @@ without a scan they never had content.
   scanned commit on GitHub, GitLab or Bitbucket. Other hosts get no link.
 - An example has no row in the store, so its code comes with it.
 - A browser test asserts the 6,000 px limit for every section of the example.
-- Kept charts: severity by type, and the most complex functions. Both answer
-  "where do I start". The rest go.
+- Kept charts: findings by severity, the most complex files, the most imported
+  modules and the import graph. The rest go.
 - Print stylesheet and JSON download on the report (F8), copy buttons (F9),
   skeleton (F10), one h1 and 24 px targets (F11).
 

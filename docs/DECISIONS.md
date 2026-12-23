@@ -1283,7 +1283,8 @@ report's shape or a detector's wording changes.
 **Decision.** Each place a problem occurs is a finding with its line. Before,
 security findings with one text were merged per file, and only unused code had a
 line in the report. **The health score still counts the kinds of security
-problems per file**, so no score moved: click stayed at 78 and express at 79.
+problems per file**, so the change is not meant to move a score. Two were
+checked: click stayed at 78 and express at 79.
 
 **Why now.** A test on invented data passed while a real report had 35 findings
 and no line on any of them. It came out by reading click's report on the screen.

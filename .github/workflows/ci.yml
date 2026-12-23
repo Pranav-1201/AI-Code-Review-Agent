@@ -384,7 +384,8 @@ jobs:
           done
 
           echo "--- GET /examples/click.json (stored example report) ---"
-          curl -fsS http://localhost/examples/click.json | head -c 60 | grep -q pallets/click \
+          curl -fsS -o /tmp/example.json http://localhost/examples/click.json
+          grep -q '"repo":"https://github.com/pallets/click"' /tmp/example.json \
             || { echo "FAIL: the example report is not served" >&2; exit 1; }
 
           # This assertion used to expect 200 and deliberately now expects 404.
@@ -453,6 +454,27 @@ jobs:
           echo "--- protected route without the key: 401 ---"
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/api/scans)
           test "$code" = "401" || { echo "FAIL: /api/scans without a key returned $code" >&2; exit 1; }
+
+          echo "--- git in the image obeys GIT_NO_LAZY_FETCH ---"
+          # An older git ignores it, and a commit that a stranger names would
+          # then be downloaded outside the size limit (DECISIONS.md D46).
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T api sh -c '
+            set -e
+            git --version
+            d=$(mktemp -d); cd "$d"
+            git init -q o; echo hello > o/f; git -C o add f
+            git -C o -c user.name=ci -c user.email=ci@example.com commit -q -m one
+            git -C o config uploadpack.allowFilter true
+            git -C o config uploadpack.allowAnySHA1InWant true
+            git clone -q --no-checkout --filter=blob:none "file://$d/o" c
+            blob=$(git -C o rev-parse HEAD:f)
+            if GIT_NO_LAZY_FETCH=1 git -C c cat-file -e "$blob" 2>/dev/null; then
+              echo "FAIL: git downloaded a missing file although it was told not to" >&2; exit 1
+            fi
+            # The check above proves nothing unless git would download otherwise.
+            git -C c cat-file -e "$blob"
+            rm -rf "$d"
+          '
 
           echo "--- the badge without the key: 200, as an image ---"
           type=$(curl -fsS -o /tmp/badge.svg -w '%{content_type}' http://localhost/api/badge/github.com/acme/widget.svg)

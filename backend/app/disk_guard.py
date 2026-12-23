@@ -5,8 +5,8 @@
 #
 # Two unbounded growth paths existed before this module:
 #
-#   1. CLONE_CACHE (main.py) keeps a persistent FULL clone per distinct
-#      repo_url — deliberately not shallow, because a re-scan diffs history —
+#   1. CLONE_CACHE (main.py) keeps a persistent clone per distinct
+#      repo_url, with its whole history, because a re-scan diffs against it,
 #      and incremental.CACHE_DIR keeps a parallel per-repo prior. Neither was
 #      ever evicted. A long-lived worker scanning many repos fills the volume.
 #
