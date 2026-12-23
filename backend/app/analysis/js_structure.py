@@ -40,6 +40,9 @@
 from typing import Dict, List, Optional
 
 from backend.app.analysis.complexity_analyzer import ComplexityAnalyzer
+from backend.app.observability import get_logger
+
+logger = get_logger("etproject.analysis")
 
 
 # extension -> grammar key
@@ -58,7 +61,7 @@ _WARNED = False
 def _warn_once(msg: str) -> None:
     global _WARNED
     if not _WARNED:
-        print(msg)
+        logger.warning(msg)
         _WARNED = True
 
 

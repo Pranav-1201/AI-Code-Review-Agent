@@ -73,6 +73,7 @@ def _recover_on_worker_ready(**_kwargs):
     """
     from backend.app import observability
     observability.configure_logging()
+    logger = observability.get_logger("etproject.worker")
     observability.init_sentry()
 
     # Imported lazily so importing this module never drags in the scan store.
@@ -81,6 +82,6 @@ def _recover_on_worker_ready(**_kwargs):
     try:
         recovered = recover_interrupted_scans(include_queued=False)
         if recovered:
-            print(f"[worker] recovered {recovered} interrupted scan(s) from a previous run")
-    except Exception as e:  # never block the worker from coming up
-        print(f"[worker] scan recovery skipped: {e!r}")
+            logger.info("recovered %d interrupted scan(s) from a previous run", recovered)
+    except Exception:  # never block the worker from coming up
+        logger.exception("scan recovery skipped")

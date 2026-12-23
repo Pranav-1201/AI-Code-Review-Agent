@@ -726,8 +726,6 @@ def _aggregate_results(results: List[Dict], file_reports: List[Dict]) -> _Aggreg
         fpath = result["file_path"].replace("\\", "/")
         result["file_path"] = fpath
 
-        print(f"Processed file: {fpath}")
-
         file_reports.append(_file_report_from_result(result, fpath))
 
         # Classify into production vs non-production for scoring

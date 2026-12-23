@@ -87,9 +87,9 @@ async def lifespan(app: FastAPI):
         try:
             recovered = recover_interrupted_scans()
             if recovered:
-                print(f"[startup] recovered {recovered} interrupted scan(s) from a previous run")
-        except Exception as e:  # never block startup on recovery
-            print(f"[startup] scan recovery skipped: {e!r}")
+                logger.info("recovered %d interrupted scan(s) from a previous run", recovered)
+        except Exception:  # never block startup on recovery
+            logger.exception("scan recovery skipped")
     yield
 
 
@@ -187,8 +187,6 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
         update_scan(scan_id, "analyzing", 20,
                     stage="discovery", stage_detail="Scanning repository files...")
 
-    print("Starting repository analysis...")
-
     # PHASE 6 (Chunk 5): when since_sha + prior_files are supplied, the engine
     # re-analyzes only git-diff-changed files and reuses the rest.
     # The file limit applies before the work, not after it.
@@ -198,8 +196,8 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
                                file_paths=paths[:max_files])
 
     scan_deadline.check()
-    print("Scanning repository at:", repo_path)
-    print("Files found:", len(files))
+    logger.info("read %d files, %d over the limit", len(files),
+                max(0, len(paths) - max_files))
 
     # B6: a repository we cannot read must say so, not score itself.
     # Without this the pipeline ran to completion on zero files and reported
@@ -227,8 +225,6 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
     if scan_id:
         update_scan(scan_id, "analyzing", 40,
                     stage="analysis", stage_detail="Running AI code review...")
-
-    print("Running AI repository review...")
 
     engine = RepositoryReviewEngine()
     result = engine.review_repository(repo_path, files, explanation_depth=explanation_depth)

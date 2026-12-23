@@ -19,7 +19,10 @@ from backend.app.analysis.cohesion_analyzer import size_verdict, NO_SIZE_FLAG
 from backend.app.analysis import js_structure
 from backend.app.analysis.manifest_reader import read_manifest, read_toml, table
 from backend.app import scan_deadline
+from backend.app.observability import get_logger
 from backend.app.services import incremental
+
+logger = get_logger("etproject.analysis")
 
 
 # ----------------------------------------------------------
@@ -639,8 +642,7 @@ def _map_file_workers(worker_args: List) -> List:
         except scan_deadline.ScanTimeLimit:
             raise
         except Exception as e:  # noqa: BLE001 - fall through, but never silently
-            print(f"[parallel] billiard pool failed ({e!r}); "
-                  f"trying ProcessPoolExecutor")
+            logger.warning("billiard pool failed (%r); trying ProcessPoolExecutor", e)
 
     # Fallback: stdlib process pool (fine outside a Celery worker).
     try:
@@ -657,8 +659,8 @@ def _map_file_workers(worker_args: List) -> List:
     except scan_deadline.ScanTimeLimit:
         raise
     except Exception as e:  # noqa: BLE001
-        print(f"[parallel] ProcessPoolExecutor failed ({e!r}); "
-              f"falling back to SEQUENTIAL for {n} files")
+        logger.warning("ProcessPoolExecutor failed (%r); falling back to "
+                       "SEQUENTIAL for %d files", e, n)
         return _map_sequentially(worker_args)
 
 
@@ -734,8 +736,8 @@ class RepoAnalyzer:
         if since_sha and prior_files:
             changed = incremental.changed_files(str(repo_path), since_sha)
             if changed is None:
-                print(f"[incremental] cannot diff since {str(since_sha)[:8]} "
-                      f"-> full analysis")
+                logger.warning("cannot diff since %.8s, so every file is analysed",
+                               since_sha)
             else:
                 reuse_by_path = {f["file_path"]: f for f in prior_files
                                  if isinstance(f, dict) and "file_path" in f}
@@ -754,9 +756,8 @@ class RepoAnalyzer:
             # Reassemble in walk order so output is identical to a full pass.
             raw_results = [fresh_by_path.get(rels[p]) or reuse_by_path.get(rels[p])
                            for p in file_paths]
-            print(f"[incremental] re-analyzed {len(to_analyze)}, "
-                  f"reused {len(file_paths) - len(to_analyze)} of "
-                  f"{len(file_paths)} files")
+            logger.info("re-analyzed %d, reused %d of %d files", len(to_analyze),
+                        len(file_paths) - len(to_analyze), len(file_paths))
 
         files_data = []
         seen_paths = set()
@@ -779,7 +780,7 @@ class RepoAnalyzer:
         for file in code_files:
             file["dead_code"]["unused_functions"] = dead_by_path.get(file["file_path"], [])
 
-        print(f"Repository scan complete. {len(files_data)} files found ({len(code_files)} code files).")
+        logger.info("parsed %d files, %d of them code", len(files_data), len(code_files))
         return files_data
 
 
