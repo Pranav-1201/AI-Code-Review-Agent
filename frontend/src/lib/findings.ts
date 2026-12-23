@@ -1,4 +1,5 @@
-import type { FileAnalysis, FileIssue, SecurityVulnerability, Severity } from "./types";
+import { sourceUrl } from "./source-links";
+import type { FileAnalysis, FileIssue, ScanReport, SecurityVulnerability, Severity } from "./types";
 
 /**
  * One finding, normalized for display.
@@ -19,6 +20,8 @@ export interface FindingView {
   fileName?: string;
   filePath?: string;
   line?: number;
+  /** The line on the repository's host, at the scanned commit. */
+  sourceUrl?: string;
   whyItMatters?: string;
   howToFix?: string;
   confidence?: number;
@@ -60,7 +63,9 @@ export function fromSecurityVulnerability(v: SecurityVulnerability): FindingView
   };
 }
 
-export function fromFileIssue(i: FileIssue, file: FileAnalysis): FindingView {
+export function fromFileIssue(
+  i: FileIssue, file: FileAnalysis, report?: Pick<ScanReport, "repoUrl" | "commitSha">,
+): FindingView {
   return {
     title: i.message,
     severity: i.severity,
@@ -68,6 +73,7 @@ export function fromFileIssue(i: FileIssue, file: FileAnalysis): FindingView {
     fileName: file.name,
     filePath: file.path,
     line: i.line,
+    sourceUrl: report && sourceUrl(report.repoUrl, report.commitSha, file.path, i.line),
     whyItMatters: i.why_it_matters,
     howToFix: i.how_to_fix,
     confidence: i.confidence,

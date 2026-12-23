@@ -30,7 +30,10 @@
 export type NavGroup = "Scan" | "Analysis" | "Insights" | "System";
 
 export type RouteMeta = {
-  /** URL path, exactly as React Router, the sidebar, and Caddy all see it. */
+  /**
+   * URL path as React Router reads it. ":name" is one part of the path and "*"
+   * is the rest. Caddy has "/r/*" for "/r/:id".
+   */
   path: string;
   /**
    * Page name. Used verbatim as the sidebar label, and as the <title> with the
@@ -168,9 +171,39 @@ export const ROUTES: readonly RouteMeta[] = [
     indexable: true,
     navGroup: "System",
   },
+  {
+    path: "/r/:id",
+    title: "Report",
+    description:
+      "The report of one scan: findings, files, dependencies and structure of a repository.",
+    indexable: false,
+    navGroup: null,
+  },
+  {
+    path: "/repo/*",
+    title: "Newest report",
+    description: "The newest report of a repository.",
+    indexable: false,
+    navGroup: null,
+  },
+  {
+    path: "/example/:name",
+    title: "Example report",
+    description: "A stored report of a real scan of a well-known repository.",
+    indexable: false,
+    navGroup: null,
+  },
+  {
+    path: "/scans",
+    title: "My scans",
+    description: "The scans started in this browser, with a link to each report.",
+    indexable: false,
+    navGroup: null,
+  },
 ];
 
-/** Look up a route by exact path. Returns undefined for unknown paths. */
+/** The route an address belongs to, or undefined for an unknown one. */
 export function routeFor(path: string): RouteMeta | undefined {
-  return ROUTES.find((route) => route.path === path);
+  return ROUTES.find(({ path: pattern }) =>
+    new RegExp(`^${pattern.replace(/:\w+/g, "[^/]+").replace("*", ".+")}$`).test(path));
 }

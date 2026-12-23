@@ -166,6 +166,25 @@ export interface InsightFile {
   score?: number;
 }
 
+export interface ChangedFinding {
+  file: string;
+  line?: number | null;
+  type: string;
+  severity?: string;
+  message: string;
+}
+
+/** What changed since the previous scan. The lists are cut; the counts are not. */
+export interface ScanChanges {
+  previous: { commit_sha: string; scanned_at?: string; health_score?: number };
+  new: ChangedFinding[];
+  new_count: number;
+  gone: ChangedFinding[];
+  gone_count: number;
+  /** Why a difference may not be the repository's: "analyzer", "files". */
+  unreliable: string[];
+}
+
 export interface ScanReport {
 
   id: string;
@@ -232,6 +251,12 @@ export interface ScanReport {
 
   /* Duplicate detection results */
   duplicates?: { file1: string; file2: string; similarity: number; type?: string }[];
+  duplicateCount?: number;
+
+  /** A stored example. The server has no code for its files. */
+  example?: boolean;
+
+  changes?: ScanChanges;
 }
 
 export interface ScanHistoryItem {

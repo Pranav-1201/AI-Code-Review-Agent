@@ -26,8 +26,7 @@ describe("FindingCard", () => {
     // Visible while collapsed: what it is, how bad, and where.
     expect(screen.getByText("Command Injection")).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
-    expect(screen.getByText("runner.py")).toBeInTheDocument();
-    expect(screen.getByText("Line 42")).toBeInTheDocument();
+    expect(screen.getByText("backend/app/runner.py:42")).toBeInTheDocument();
     expect(screen.getByText("Untrusted input")).toBeInTheDocument();
     expect(screen.getByText("90% Match")).toBeInTheDocument();
 

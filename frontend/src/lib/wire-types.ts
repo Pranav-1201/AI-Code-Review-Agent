@@ -165,6 +165,10 @@ export interface WireReport {
   /** Both absent from scans stored before they were recorded. */
   commit_sha?: string | null;
   scanned_at?: string;
+  /** Absent for a first scan and for a chosen commit. */
+  changes?: ScanReport["changes"];
+  /** All pairs. `duplicates` holds the most similar ones. */
+  duplicate_count?: number;
   files_over_limit?: number;
   error?: string;
   repository_summary?: WireSummary;
@@ -192,6 +196,12 @@ export interface WireScanStatus {
   /** Very old scans stored the bare list of file reports. */
   result?: WireReport | WireFile[];
   error?: string;
+  repo?: string;
+  created_at?: string;
+  commit_sha?: string | null;
+  expired?: boolean;
+  /** Only when expired: the numbers that outlive the report. */
+  summary?: { health_score?: number; files_analyzed?: number; issues_found?: number };
 }
 
 /** One row of GET /scans. */

@@ -3,13 +3,19 @@ import { ChevronDown } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { CopyButton } from "@/components/CopyButton";
 import { SeverityBadge } from "@/components/SeverityBadge";
 import { TrustBoundaryBadge } from "@/components/TrustBoundaryBadge";
 import type { FindingView } from "@/lib/findings";
 import { cn } from "@/lib/utils";
 
+/** "41:     x = 1" as it is in the file. */
+const withoutLineNumbers = (snippet: string) => snippet.replace(/^\s*\d+: ?/gm, "");
+
 interface FindingCardProps {
   finding: FindingView;
+  /** Show the explanation whatever the reader clicked, for paper. */
+  forceOpen?: boolean;
   className?: string;
 }
 
@@ -27,20 +33,27 @@ interface FindingCardProps {
  * Absent fields render nothing. Numeric fields are tested against `undefined`
  * rather than truthiness, so a confidence of 0 still shows.
  */
-export function FindingCard({ finding, className }: FindingCardProps) {
-  const [open, setOpen] = useState(false);
+export function FindingCard({ finding, forceOpen = false, className }: FindingCardProps) {
+  const [opened, setOpen] = useState(false);
+  const open = opened || forceOpen;
 
   const hasDetail = Boolean(
     finding.detail || finding.whyItMatters || finding.howToFix || finding.snippet
   );
 
+  const path = finding.filePath ?? finding.fileName;
+  const place = finding.line === undefined ? path
+    : path ? `${path}:${finding.line}` : `Line ${finding.line}`;
+
   const badges = (
     <div className="flex gap-2 mt-2 flex-wrap">
-      {finding.fileName && (
-        <Badge variant="outline" className="text-[10px] font-mono">{finding.fileName}</Badge>
-      )}
-      {finding.line !== undefined && (
-        <Badge variant="outline" className="text-[10px] font-mono">Line {finding.line}</Badge>
+      {place && (
+        // The whole path: a repository has many files named __init__.py.
+        <Badge variant="outline" className="text-[10px] font-mono break-all">
+          {finding.sourceUrl ? (
+            <a href={finding.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">{place}</a>
+          ) : place}
+        </Badge>
       )}
       {finding.category && (
         <Badge variant="outline" className="text-[10px]">{finding.category}</Badge>
@@ -67,15 +80,23 @@ export function FindingCard({ finding, className }: FindingCardProps) {
       )}
 
       {finding.snippet && (
-        <pre className="mt-2 p-3 rounded-lg bg-background/60 border border-border overflow-x-auto text-xs font-mono leading-relaxed">
-          <code>{finding.snippet}</code>
-        </pre>
+        <div className="mt-2 flex items-start gap-2">
+          <pre tabIndex={0} className="min-w-0 flex-1 p-3 rounded-lg bg-background/60 border border-border overflow-x-auto text-xs font-mono leading-relaxed">
+            <code>{finding.snippet}</code>
+          </pre>
+          <CopyButton text={withoutLineNumbers(finding.snippet)} label="Copy the code" />
+        </div>
       )}
 
       {finding.howToFix && (
         <div className="mt-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
-          <p className="text-xs text-muted-foreground mb-1">How to fix</p>
-          <p className="text-sm text-primary">{finding.howToFix}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground mb-1">How to fix</p>
+              <p className="text-sm text-primary">{finding.howToFix}</p>
+            </div>
+            <CopyButton text={finding.howToFix} label="Copy the fix" />
+          </div>
         </div>
       )}
     </>

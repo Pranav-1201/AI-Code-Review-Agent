@@ -96,7 +96,7 @@ export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: strin
     // latest release was not looked up compare as current.
     latestVersion: d.latest_version || d.latestVersion || "unknown",
     isOutdated: d.is_outdated ?? d.isOutdated ?? false,
-    riskLevel: mapSeverity(d.risk_level || d.riskLevel || "Low"),
+    riskLevel: toSeverity(d.risk_level || d.riskLevel || "Low"),
     vulnerabilities: normalizeVulnerabilities(d.vulnerabilities),
     // Default to "skipped", never "checked": a response without the field is
     // one we know nothing about, and guessing "checked" would present an
@@ -151,6 +151,8 @@ export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: strin
     files: mappedFiles,
     dependencies,
     duplicates: backendDuplicates,
+    duplicateCount: data.duplicate_count ?? backendDuplicates.length,
+    changes: data.changes ?? undefined,
     // Module import graph from the backend (build_dependency_graph). Forwarded
     // so the Visualizations page can render it; absent on older responses.
     dependency_graph: data.dependency_graph || data.dependencyGraph || undefined,
@@ -179,7 +181,7 @@ function mapFile(f: WireFile): FileAnalysis {
 
     return {
       message,
-      severity: mapSeverity(i.severity || "Medium"),
+      severity: toSeverity(i.severity || "Medium"),
       category: mapCategory(i.type || i.category || ""),
       line: i.line || i.line_number,
       why_it_matters: i.why_it_matters,
@@ -205,7 +207,7 @@ function mapFile(f: WireFile): FileAnalysis {
     }
     return {
       type: s.type || s.name || "Vulnerability",
-      severity: mapSeverity(s.severity || "High"),
+      severity: toSeverity(s.severity || "High"),
       description: s.description || s.message || "",
       file: s.file || f.path || f.file_path || f.name || "",
       line: s.line || s.line_number,
@@ -342,7 +344,7 @@ function normalizeRefactorChanges(raw: unknown): RefactorChange[] {
   return changes;
 }
 
-function mapSeverity(s: string): Severity {
+export function toSeverity(s: string): Severity {
   const normalized = (s || "").toLowerCase();
   if (normalized.includes("critical")) return "Critical";
   if (normalized.includes("high")) return "High";
