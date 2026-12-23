@@ -76,8 +76,8 @@ export function ReportView({ report }: { report: ScanReport }) {
           )}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <nav aria-label="Report sections" className="overflow-x-auto border-b border-border print:hidden">
-          <ul className="flex gap-1">
+        <nav aria-label="Report sections" className="border-b border-border print:hidden">
+          <ul className="flex flex-wrap gap-x-1">
             {VIEWS.map(({ id, label }) => (
               <li key={id}>
                 <Link

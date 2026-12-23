@@ -17,6 +17,9 @@ for (const example of ["click", "express"]) {
       await page.goto(`/example/${example}?view=${view}`);
       await expect(page.getByRole("heading", { level: 1 })).toContainText(example);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      for (const link of await page.getByRole("navigation", { name: "Report sections" }).getByRole("link").all()) {
+        await expect(link).toBeInViewport({ ratio: 1 });
+      }
       const { overflow, height } = await size(page);
       expect(overflow, `${view} overflows sideways`).toBeLessThanOrEqual(1);
       expect(height, `${view} is too tall`).toBeLessThanOrEqual(MAX_HEIGHT);
