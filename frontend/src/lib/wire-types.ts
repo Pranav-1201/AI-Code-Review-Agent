@@ -128,6 +128,7 @@ export interface WireDependency {
   vulnerabilities?: unknown;
   vuln_lookup?: Dependency["vulnLookup"];
   vulnLookup?: Dependency["vulnLookup"];
+  scope?: Dependency["scope"];
   constraint?: string;
   version_source?: Dependency["versionSource"];
   versionSource?: Dependency["versionSource"];

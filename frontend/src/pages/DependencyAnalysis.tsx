@@ -3,6 +3,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/SeverityBadge";
 import { Badge } from "@/components/ui/badge";
+import { dependencyState } from "@/lib/dependencies";
 import { GitBranch, AlertTriangle, CheckCircle, HelpCircle } from "lucide-react";
 
 export default function DependencyAnalysis() {
@@ -15,7 +16,8 @@ export default function DependencyAnalysis() {
   }
 
   const { dependencies } = currentReport;
-  const outdated = dependencies.filter((d) => d.isOutdated);
+  const inState = (state: ReturnType<typeof dependencyState>) =>
+    dependencies.filter((d) => dependencyState(d) === state).length;
   const vulnerable = dependencies.filter((d) => d.vulnerabilities.length > 0);
 
   return (
@@ -25,10 +27,10 @@ export default function DependencyAnalysis() {
         <p className="text-muted-foreground mt-1">{dependencies.length} packages analyzed</p>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card className="bg-card border-border/50">
           <CardContent className="pt-6 text-center">
-            <p className="text-3xl font-bold font-mono">{outdated.length}</p>
+            <p className="text-3xl font-bold font-mono">{inState("outdated")}</p>
             <p className="text-xs text-muted-foreground mt-1">Outdated</p>
           </CardContent>
         </Card>
@@ -40,8 +42,14 @@ export default function DependencyAnalysis() {
         </Card>
         <Card className="bg-card border-primary/30">
           <CardContent className="pt-6 text-center">
-            <p className="text-3xl font-bold font-mono text-primary">{dependencies.filter((d) => !d.isOutdated).length}</p>
+            <p className="text-3xl font-bold font-mono text-primary">{inState("current")}</p>
             <p className="text-xs text-muted-foreground mt-1">Up to Date</p>
+          </CardContent>
+        </Card>
+        <Card className="bg-card border-border/50">
+          <CardContent className="pt-6 text-center">
+            <p className="text-3xl font-bold font-mono text-muted-foreground">{inState("unknown")}</p>
+            <p className="text-xs text-muted-foreground mt-1">Not Compared</p>
           </CardContent>
         </Card>
       </div>
@@ -76,7 +84,9 @@ export default function DependencyAnalysis() {
                   <div>
                     <h3 className="font-mono font-semibold">{dep.name}</h3>
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="font-mono text-xs text-muted-foreground">v{dep.version}</span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {dep.version === "unknown" ? "version not pinned" : `v${dep.version}`}
+                      </span>
                       {dep.isOutdated && (
                         <>
                           <span className="text-muted-foreground">→</span>
@@ -87,7 +97,13 @@ export default function DependencyAnalysis() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <SeverityBadge severity={dep.riskLevel} />
+                  {dep.scope && dep.scope !== "runtime" && (
+                    <Badge variant="outline" className="text-[10px]">{dep.scope}</Badge>
+                  )}
+                  {/* A risk level is a result. Without a lookup there is none. */}
+                  {(dep.vulnLookup === "checked" || dep.isOutdated || dep.vulnerabilities.length > 0) && (
+                    <SeverityBadge severity={dep.riskLevel} />
+                  )}
                   {dep.isOutdated && <Badge variant="outline" className="text-[10px] text-warning border-warning/30">Outdated</Badge>}
                 </div>
               </div>

@@ -165,9 +165,9 @@ export default function FileAnalysis() {
               <CardContent>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                   <div className="p-3 rounded-lg bg-secondary/20">
-                    <p className="text-xs text-muted-foreground">Cyclomatic</p>
-                    <p className={`font-mono font-bold mt-1 ${file.cyclomaticComplexity > 10 ? (file.cyclomaticComplexity > 30 ? "text-destructive" : "text-warning") : "text-primary"}`}>
-                      {file.cyclomaticComplexity}
+                    <p className="text-xs text-muted-foreground">Worst Function CC</p>
+                    <p className={`font-mono font-bold mt-1 ${file.maxCyclomaticComplexity > 10 ? (file.maxCyclomaticComplexity > 30 ? "text-destructive" : "text-warning") : "text-primary"}`}>
+                      {file.maxCyclomaticComplexity}
                     </p>
                   </div>
                   <div className="p-3 rounded-lg bg-secondary/20">
@@ -213,7 +213,7 @@ export default function FileAnalysis() {
               <CardContent>
                 <div className="prose prose-sm prose-invert max-w-none prose-h3:text-primary prose-h3:font-semibold prose-h3:mt-3 prose-p:leading-relaxed">
                   <ReactMarkdown rehypePlugins={[rehypeSanitize]}>
-                    {file.explanation || "No explanation generated."}
+                    {file.explanation || "Nothing to report for this file."}
                   </ReactMarkdown>
                 </div>
               </CardContent>
