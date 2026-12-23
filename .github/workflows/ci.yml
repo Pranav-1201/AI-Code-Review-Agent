@@ -141,8 +141,8 @@ jobs:
 
   accuracy:
     name: Accuracy on real repositories
-    # Compares the analyzer with pyflakes, vulture, bandit and radon on pinned
-    # public repositories. The fixture gate in the backend job covers the cases
+    # Checks the analyzer against pyflakes, bandit, radon and a list read by hand
+    # on pinned public repositories. The fixture gate in the backend job covers the cases
     # we thought of; this one covers code nobody here wrote. It clones from
     # GitHub, as actions/checkout does, and a clone that fails is a red build:
     # a gate that passes without measuring anything is worse than none.

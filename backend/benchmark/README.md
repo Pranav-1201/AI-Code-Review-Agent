@@ -109,7 +109,7 @@ F10 to F12 (Phase 2) cover package imports, library functions and import forms.
 
 ## Accuracy on real code
 
-`run_accuracy.py` compares the analyzer with pyflakes, vulture, bandit and radon
-on 14 pinned public repositories and fails below `corpus/accuracy_floors.json`.
+`run_accuracy.py` checks the analyzer against pyflakes, bandit, radon and a list
+read by hand on 14 pinned public repositories and fails below `corpus/accuracy_floors.json`.
 The results, and how to read them, are in `docs/ACCURACY.md`. The tools need an
 environment of their own; the header of the script has the commands.

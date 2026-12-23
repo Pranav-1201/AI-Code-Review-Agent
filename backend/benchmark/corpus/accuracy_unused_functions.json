@@ -1,0 +1,38 @@
+[
+  {
+    "repo": "miguelgrinberg__microblog",
+    "file": "app/models.py",
+    "name": "reindex",
+    "why": "the tutorial runs it by hand from a shell"
+  },
+  {
+    "repo": "benoitc__gunicorn",
+    "file": "examples/websocket/gevent_websocket.py",
+    "name": "_get_key_value",
+    "why": "no reference anywhere"
+  },
+  {
+    "repo": "benoitc__gunicorn",
+    "file": "tests/test_config.py",
+    "name": "_test_ssl_version",
+    "why": "a helper whose tests are gone"
+  },
+  {
+    "repo": "pallets__werkzeug",
+    "file": "src/werkzeug/routing/rules.py",
+    "name": "_find",
+    "why": "no reference anywhere"
+  },
+  {
+    "repo": "wagtail__bakerydemo",
+    "file": "bakerydemo/base/templatetags/navigation_tags.py",
+    "name": "has_children",
+    "why": "never registered as a tag, not in any template"
+  },
+  {
+    "repo": "wagtail__bakerydemo",
+    "file": "bakerydemo/base/templatetags/navigation_tags.py",
+    "name": "is_active",
+    "why": "never registered as a tag, not in any template"
+  }
+]

@@ -17,12 +17,15 @@ it.** Decision D39 has the reasons, `docs/ACCURACY.md` the measurements.
 - `pyproject.toml` and `setup.py` are parsed, through `manifest_reader.py`.
 - Rankings use the worst function in a file. Dependencies with an unknown
   version are "Not Compared".
-- `backend/benchmark/run_accuracy.py` compares the detectors with pyflakes,
-  vulture, bandit and radon on 14 pinned repositories. It is a CI job of its
-  own. **Changing a detector means raising `ANALYZER_VERSION`** in
+- `backend/benchmark/run_accuracy.py` checks the detectors on 14 pinned
+  repositories against pyflakes, bandit, radon and a list of unused functions
+  read by hand. It is a CI job of its own, and has only run on Windows so far:
+  if the first Linux run misses a floor, look for a platform difference and do
+  not lower it. **Read what the tools agree on too.** Unused functions scored
+  0.919 against vulture and 0.097 when read. **Changing a detector means raising `ANALYZER_VERSION`** in
   `incremental.py`; without it a re-scan serves stored results.
 
-Measured this session: pytest **616 passed / 7 skipped**, vitest **191 passed /
+Measured this session: pytest **632 passed / 7 skipped**, vitest **192 passed /
 23 files**, lint 0, `tsc -b` exit 0, build clean, Playwright **26 passed**, both
 benchmark gates pass with no threshold lowered.
 

@@ -8,12 +8,14 @@
 # comparing them with established tools on pinned public repositories:
 #
 #   unused imports     pyflakes
-#   unused functions   vulture
+#   unused functions   a list read by hand, corpus/accuracy_unused_functions.json
 #   complexity         radon, function by function
 #   security           bandit, for the finding types both tools cover
 #
-# The other tool is a yardstick, not the truth. Every disagreement is counted
-# against us all the same, so the numbers do not depend on anyone's judgement.
+# The other tool is a yardstick, not the truth. A disagreement is counted against
+# us even when ours is right. An agreement can hide a mistake both tools make:
+# vulture was the yardstick for unused functions until reading the "agreed" ones
+# showed that most were wrong. Read the agreements too.
 #
 # These repositories have been looked at, so a good score here shows that nothing
 # got worse, not how a new repository would do. The numbers to quote are the ones
@@ -111,11 +113,10 @@ def norm(path):
 
 
 def yardsticks(python, repo, files):
-    """What the four other tools say about `files`."""
-    with ThreadPoolExecutor(4) as pool:
-        flakes, vulture, bandit, radon = (f.result() for f in [
+    """What the three other tools say about `files`."""
+    with ThreadPoolExecutor(3) as pool:
+        flakes, bandit, radon = (f.result() for f in [
             pool.submit(run_tool, python, repo, files, "pyflakes"),
-            pool.submit(run_tool, python, repo, files, "vulture", "--min-confidence", "60"),
             pool.submit(run_tool, python, repo, files, "bandit", "-q", "-f", "json"),
             # radon counts every assert as a branch. We do not: it would make a
             # plain test function look complex.
@@ -127,9 +128,6 @@ def yardsticks(python, repo, files):
         # pyflakes prints 'a.b as c' for an alias. Ours are named by the source.
         name = m.group(2).strip("'\"").split(" as ")[0]
         imports.add((norm(m.group(1)), name))
-
-    functions = {(norm(m.group(1)), m.group(2)) for m in re.finditer(
-        r"^(.+?):\d+: unused (?:function|method|property) '(.+?)'", vulture, re.M)}
 
     results = json.loads(bandit)["results"]
 
@@ -143,7 +141,7 @@ def yardsticks(python, repo, files):
         for b in blocks if isinstance(blocks, list) else []:
             if b["type"] in ("function", "method"):
                 complexity[(norm(path), b["lineno"])] = b["complexity"]
-    return imports, functions, security, complexity
+    return imports, security, complexity
 
 
 def same_import(ours, theirs):
@@ -158,7 +156,7 @@ def compare(entry, python):
     reports = analyze_repository(str(repo))
     ours = [f for f in reports if f.get("language") == "Python" and f.get("is_code")]
     files = ["./" + norm(f["file_path"]) for f in ours]   # never read as an option
-    imports, functions, (security, confirms), complexity = yardsticks(python, repo, files)
+    imports, (security, confirms), complexity = yardsticks(python, repo, files)
     found = findings_from(ours)
 
     rows = {}   # type -> [agreed, only ours, only theirs]
@@ -173,10 +171,12 @@ def compare(entry, python):
     record("dead_import", agreed, mine - agreed,
            {t for t in theirs if not any(same_import(m, t) for m in mine)})
 
-    # Precision only. vulture also lists every public function of a library as
-    # unused, so what it reports and we do not is not a miss.
+    # The list holds the unused functions we know of. What nobody has found is
+    # not on it, so recall here only shows whether we stopped finding one.
+    unused = {(e["file"], e["name"]) for e in load_json(CORPUS / "accuracy_unused_functions.json")
+              if e["repo"] == entry["name"]}
     mine = {(f.file, f.name.split(".")[-1]) for f in found if f.type == "dead_function"}
-    record("dead_function", mine & functions, mine - functions, set())
+    record("dead_function", mine & unused, mine - unused, unused - mine)
 
     kinds = set(BANDIT_TYPES.values())
     mine = {(f.type, f.file, f.line) for f in found if f.type in kinds}
@@ -190,6 +190,14 @@ def compare(entry, python):
             backed = {m for m in a if near(m, b | confirms)}
             record(kind, backed, a - backed,
                    {t for t in b if not near(t, a)})
+
+    # Shell and os.system only (B602, B605). The row above also accepts bandit's
+    # rules that fire on any subprocess call, which are easy to agree with.
+    a = {m for m in mine if m[0] == "command_injection"}
+    b = {t for t in security if t[0] == "command_injection"}
+    if a or b:
+        record("command_injection_strict", {m for m in a if near(m, b)},
+               {m for m in a if not near(m, b)}, {t for t in b if not near(t, a)})
 
     # Same function, same number? Matched on the line the function starts on.
     same, differ = set(), set()
@@ -210,8 +218,8 @@ def percentages(totals):
         right = t["agreed"]
         precision = right / (right + t["wrong"]) if right + t["wrong"] else None
         recall = right / (right + t["missed"]) if right + t["missed"] else None
-        if kind in ("dead_function", "complexity"):
-            recall = None   # see compare(): neither one measures misses
+        if kind == "complexity":
+            recall = None   # every function both tools measure is compared
         numbers[kind] = {"precision": precision, "recall": recall, **t}
     return numbers
 
@@ -235,7 +243,7 @@ def print_numbers(title, numbers):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Accuracy against pyflakes, vulture, bandit, radon")
+    ap = argparse.ArgumentParser(description="Accuracy against pyflakes, bandit and radon")
     ap.add_argument("--tools", required=True, help="python of the environment holding the tools")
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--verbose", action="store_true")
