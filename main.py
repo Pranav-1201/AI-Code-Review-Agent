@@ -308,7 +308,7 @@ def _checkout_commit(repo_dir: str, commit: str) -> None:
     if not holders:
         raise ScanError("commit_not_found",
                         "No branch or tag of this repository has that commit.")
-    run_git(repo_dir, "reset", "--hard", commit, timeout=60)
+    disk_guard.reset_with_limit(repo_dir, commit)
 
 
 def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior",
@@ -356,7 +356,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
                         stage_detail="Refreshing repository (incremental)...")
             # Defect G: per-invocation config via `git -c`, never global.
             disk_guard.fetch_with_limit(repo_dir)
-            run_git(repo_dir, "reset", "--hard", "FETCH_HEAD", timeout=60)
+            disk_guard.reset_with_limit(repo_dir, "FETCH_HEAD")
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
         else:

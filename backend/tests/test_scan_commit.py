@@ -111,6 +111,21 @@ def test_a_growing_fetch_is_killed_and_the_clone_removed(origin, monkeypatch, tm
     assert not clone.exists()
 
 
+def test_a_checkout_that_unpacks_past_the_limit_is_refused(origin, monkeypatch, tmp_path):
+    """Zeros: about 3 MB as a file, a few kB in the clone."""
+    scan, _old, _new, _side, _fork, repo = origin
+    scan()
+    clone = next((tmp_path / "clones").iterdir())
+    _git(repo, "checkout", "-q", "-b", "bomb")
+    (repo / "big.bin").write_bytes(bytes(3 * 1024 ** 2))
+    _git(repo, "add", "big.bin")
+    _git(repo, "commit", "-q", "-m", "big")
+    sha = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.setenv("MAX_REPO_MB", "2")
+    assert scan(sha, fails=True) == "repo_too_large"
+    assert not clone.exists()
+
+
 def test_only_a_full_sha_is_accepted_and_it_reaches_the_scan(monkeypatch):
     from backend.app import api_guard
 

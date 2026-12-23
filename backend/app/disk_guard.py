@@ -353,6 +353,13 @@ def fetch_with_limit(repo_dir, *refspecs, max_mb=None, timeout=180, poll_seconds
         repo_dir, max_mb, timeout, poll_seconds)
 
 
+def reset_with_limit(repo_dir, ref, max_mb=None, timeout=60, poll_seconds=2.0):
+    """`git reset --hard`, under the same cap: a small, well compressed fetch
+    can unpack into a very large tree."""
+    _run_watched([*GIT, "-C", repo_dir, "reset", "--hard", "--quiet", ref],
+                 repo_dir, max_mb, timeout, poll_seconds)
+
+
 def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
     """Run git, and kill it when `dest` grows past the cap or time runs out."""
     limit_mb = max_mb if max_mb is not None else max_repo_mb()
