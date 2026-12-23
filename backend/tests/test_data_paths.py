@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from backend.app import paths
@@ -90,10 +91,28 @@ def test_blank_scan_db_path_falls_back_to_the_data_dir(tmp_path):
     assert got == tmp_path.resolve() / "scan_states.db"
 
 
+def test_default_cache_dir_is_per_user_and_not_shared_temp():
+    # A fixed name in a shared temp directory can be created first by any other
+    # local user, who then controls what the analyzer reads back.
+    out = subprocess.run(
+        [sys.executable, "-c",
+         "from backend.app import paths; print(paths.cache_dir())"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=True,
+    )
+    cache = Path(out.stdout.strip())
+    assert not cache.is_relative_to(tempfile.gettempdir())
+    assert cache.is_relative_to(Path.home())
+    assert not _inside_repo(cache)
+
+
 def test_the_suite_itself_runs_against_a_throwaway_data_dir():
     # conftest.py sets this before any app module is imported. Without it these
     # tests would open the developer's own databases.
+    from backend.app.services import cache_manager, incremental
+
     assert "repograde-tests-" in str(paths.data_dir())
+    assert "repograde-tests-" in cache_manager.CACHE_DIR
+    assert "repograde-tests-" in incremental.CACHE_DIR
 
 
 # ----------------------------------------------------------

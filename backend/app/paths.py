@@ -7,17 +7,17 @@
 #
 #   data_dir()   Databases and settings. Losing them loses something. In the
 #                container this is the /data volume.
-#   cache_dir()  Rebuilt on demand. Lives beside the clone cache in the temp
-#                directory, NOT on the volume: the per-file cache has no
-#                eviction, so on a persistent disk it would grow forever, and
-#                there is no reason to back any of it up.
+#   cache_dir()  Rebuilt on demand. In the container this is the user's home,
+#                NOT the volume: the per-file cache has no eviction, so on a
+#                persistent disk it would grow forever, and there is no reason
+#                to back any of it up. Per-user rather than the shared temp
+#                directory, where another local user could create it first.
 #
 # Neither is ever inside the source tree. That is what lets the container run
 # as a user who cannot write to its own code.
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 APP_DIR_NAME = "repograde"
@@ -33,12 +33,17 @@ def data_dir() -> Path:
         return Path(configured).expanduser().resolve()
 
     if sys.platform == "win32":
-        base = os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
-    else:
-        base = os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+        return _local_app_data() / APP_DIR_NAME
+    base = os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share"
     return Path(base) / APP_DIR_NAME
 
 
 def cache_dir() -> Path:
     """Directory for disposable analysis caches."""
-    return Path(tempfile.gettempdir()) / f"{APP_DIR_NAME}_cache"
+    if sys.platform == "win32":
+        return _local_app_data() / APP_DIR_NAME / "cache"
+    return Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / APP_DIR_NAME
+
+
+def _local_app_data() -> Path:
+    return Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")

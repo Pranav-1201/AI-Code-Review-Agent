@@ -10,11 +10,17 @@
 import os
 import shutil
 import tempfile
+from pathlib import Path
+
+from backend.app import paths
 
 _DATA_DIR = tempfile.mkdtemp(prefix="repograde-tests-")
 os.environ["DATA_DIR"] = _DATA_DIR
 # An exported SCAN_DB_PATH would take precedence and point at a real store.
 os.environ.pop("SCAN_DB_PATH", None)
+# The cache has no environment variable of its own, so replace the function
+# before the modules that call it are imported.
+paths.cache_dir = lambda: Path(_DATA_DIR) / "cache"
 
 
 def pytest_unconfigure(config):

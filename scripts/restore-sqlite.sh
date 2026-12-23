@@ -57,6 +57,14 @@ if [ ! -d "$db_dir" ]; then
 	exit 1
 fi
 
+# The app user owns this directory and this script is root, so do not follow a
+# link that user could have left here. -d catches a directory in the same spot,
+# which cp would otherwise copy into.
+if [ -L "$DB_PATH" ] || [ -d "$DB_PATH" ]; then
+	echo "refusing to restore over something that is not a regular file: $DB_PATH" >&2
+	exit 1
+fi
+
 echo "restoring $SNAPSHOT -> $DB_PATH"
 
 if [ -f "$DB_PATH" ]; then
@@ -69,7 +77,7 @@ cp "$SNAPSHOT" "$DB_PATH"
 # This script runs as root and the API does not. Without this the restored
 # store is readable but every scan fails with "attempt to write a readonly
 # database". The directory already has the right owner, so copy it from there.
-chown "$(stat -c %u:%g "$db_dir")" "$DB_PATH"
+chown -h "$(stat -c %u:%g "$db_dir")" "$DB_PATH"
 
 # The sidecars belong to the database that was just moved aside, not to the
 # one just restored. See the header comment.
