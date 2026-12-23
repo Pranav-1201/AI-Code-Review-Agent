@@ -405,7 +405,8 @@ def complete_scan(scan_id: str, result):
     )
     _prune(db)
     db.commit()
-    db.execute("PRAGMA incremental_vacuum")
+    # It frees one page per step, and execute() takes one step.
+    db.executescript("PRAGMA incremental_vacuum")
 
 
 def _limit(name: str, default: int) -> int:
@@ -417,7 +418,9 @@ def _limit(name: str, default: int) -> int:
 
 
 def _prune(db: sqlite3.Connection) -> None:
-    """Delete finished scans beyond the per-repository and total limits."""
+    """Delete finished scans over the limits, and client addresses over a day old."""
+    db.execute("DELETE FROM scan_requests WHERE requested_at <= ?",
+               (time.time() - _DAY_SECONDS,))
     expired = [row["scan_id"] for row in db.execute(
         """
         SELECT scan_id FROM (
@@ -583,6 +586,8 @@ def recover_interrupted_scans(include_queued: bool = True) -> int:
     include_queued=False.
     """
     db = _get_connection()
+    _prune(db)
+    db.commit()
     finished = _TERMINAL_STATUSES if include_queued else (*_TERMINAL_STATUSES, "queued")
     placeholders = ",".join("?" for _ in finished)
 

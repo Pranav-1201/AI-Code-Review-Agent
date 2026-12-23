@@ -107,6 +107,19 @@ def test_only_the_newest_scans_are_kept(monkeypatch):
     assert files == {a[2], *b}
 
 
+def test_deleting_scans_gives_the_space_back(monkeypatch):
+    path = _fresh_db(monkeypatch)
+    monkeypatch.setenv("MAX_SCANS_PER_REPO", "1")
+    big = _result()
+    big["file_reports"][0]["issues"] = [{"message": os.urandom(500).hex()} for _ in range(2000)]
+    for result in (big, _result()):
+        sm.complete_scan(sm.create_scan("a"), result)
+    db = sm._get_connection()
+    assert db.execute("PRAGMA freelist_count").fetchone()[0] == 0
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    assert os.path.getsize(path) < 200_000
+
+
 def test_the_store_survives_many_threads(monkeypatch):
     """Request threads and the scan thread share one connection."""
     _fresh_db(monkeypatch)
