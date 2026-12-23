@@ -234,11 +234,9 @@ jobs:
       # production. It is a throwaway CI value, not a secret.
       API_KEY: 'ci-key-"quote\backslash<lt>'
 
-    # This job exists because the development machine has no Docker, so until
-    # now nothing in this repository had ever built the images or started the
-    # stack — the compose file was authored, reviewed, and shipped unexecuted
-    # from Phase B onward. The GitHub runner does have Docker, so the claim
-    # can simply be tested instead of deferred to whoever deploys.
+    # This job is the only automatic proof that the images build and the stack
+    # starts. Before it existed the compose file was authored, reviewed, and
+    # shipped unexecuted from Phase B onward.
 
     steps:
       - uses: actions/checkout@v4
@@ -476,6 +474,22 @@ jobs:
             exit 1
           fi
           echo "OK: :8000 is not published"
+
+      - name: Confirm the API and the worker do not run as root
+        # Asked of the running containers, not the Dockerfile: a compose `user:`
+        # line or a root-owned volume would undo the image without changing it.
+        run: |
+          set -euo pipefail
+          for service in api worker; do
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T "$service" sh -c '
+              set -e
+              test "$(id -u)" != "0" || { echo "FAIL: running as root" >&2; exit 1; }
+              touch /data/.write-probe && rm /data/.write-probe
+              if touch /app/.write-probe 2>/dev/null; then
+                echo "FAIL: the process can write to its own source" >&2; exit 1
+              fi
+              echo "uid $(id -u): /data is writable, /app is not"'
+          done
 
       - name: Confirm a backup snapshot is actually written
         # Not just that the service started. The store mounts read-only into

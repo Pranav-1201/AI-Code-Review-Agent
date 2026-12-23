@@ -66,6 +66,10 @@ if [ -f "$DB_PATH" ]; then
 fi
 
 cp "$SNAPSHOT" "$DB_PATH"
+# This script runs as root and the API does not. Without this the restored
+# store is readable but every scan fails with "attempt to write a readonly
+# database". The directory already has the right owner, so copy it from there.
+chown "$(stat -c %u:%g "$db_dir")" "$DB_PATH"
 
 # The sidecars belong to the database that was just moved aside, not to the
 # one just restored. See the header comment.
