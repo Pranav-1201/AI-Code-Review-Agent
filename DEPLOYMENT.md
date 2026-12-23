@@ -11,11 +11,10 @@ back via `GET /scan/{scan_id}`.
 ```
 
 Broker/backend are **env-driven** (`CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`).
-With **no** `CELERY_BROKER_URL`, Celery runs **eager** (synchronous, in-process) —
-that is the fallback for the test suite / CI / a bare local run. Real async
-dispatch requires a broker, i.e. Docker. **Native Windows without Docker is not a
-supported *async* path** (it falls back to eager, which blocks the request for the
-whole scan).
+With **no** `CELERY_BROKER_URL`, one background thread of the API process runs
+the scans, in order. `POST /scan` answers at once either way. Use the broker on a
+server: only a separate worker process can be stopped from outside when a scan
+hangs.
 
 ## Run the stack
 
@@ -330,7 +329,7 @@ and copy the backup directory off the host from time to time.
    - `docker compose logs worker` shows:
      - `celery@... ready.`
      - the task in the registered list: `. scan.run`
-     - (if a scan was interrupted previously) `[worker] recovered N interrupted scan(s)...`
+     - (if a scan was interrupted previously) `recovered N interrupted scan(s) from a previous run`
 4. **API is serving**
    - `curl http://localhost:8000/` → `{"message":"AI Code Review Agent Running"}`.
 5. **Enqueue a scan → worker picks it up out-of-process**
@@ -340,7 +339,7 @@ and copy the backup directory off the host from time to time.
      when finished, `Task scan.run[...] succeeded`.
 6. **Status flows back through the shared volume**
    - `curl http://localhost:8000/scan/<uuid>` → status advances
-     `starting → cloning → analyzing → finalizing → complete`
+     `queued → cloning → analyzing → finalizing → complete`
      (or `error` with a message). The API reads this from the same
      `scan_states.db` the worker wrote — proving the shared-volume round-trip.
 
@@ -356,7 +355,12 @@ and copy the backup directory off the host from time to time.
 | `ALLOWED_ORIGINS` | ✅ | — | Comma-separated CORS origins. Default: localhost dev ports. Never `*`. |
 | `ALLOWED_GIT_HOSTS` | ✅ | — | Comma-separated cloneable hosts. Setting it **replaces** the defaults (github/gitlab/bitbucket). |
 | `RATE_LIMIT_PER_MINUTE` | ✅ | — | Per client, per route. Default 60. |
-| `MAX_SCAN_FILES` | — | ✅ | Files reviewed in one repository. Default 2000. Without a broker the API runs scans itself and reads it there. |
+| `SCANS_PER_DAY` | ✅ | — | New scans per client in 24 hours. Default 50, `0` = no limit. Kept in the scan store, shared by every replica, deleted after a day. |
+| `MAX_ACTIVE_SCANS` | ✅ | — | Unfinished scans per client. Default 3. |
+| `MAX_QUEUED_SCANS` | ✅ | — | Scans that may wait, from everyone. Default 20. Beyond it the answer is 503. |
+| `SCAN_TIMEOUT_SECONDS` | ✅ | ✅ | Time one scan may run. Default 600. **Give both the same value**: the API sets the worker's hard limit from it, 60 seconds later. The page gives up after 12 minutes. |
+| `ANALYSIS_MAX_WORKERS` | — | ✅ | Processes that parse files. Default: one per core, at most 4. Each takes about 55 MB. |
+| `MAX_SCAN_FILES` | — | ✅ | Files reviewed in one repository. Default 2000. A report over the limit says how many files it left out. Without a broker the API runs scans itself and reads it there. |
 | `REDIS_URL` | ✅ | — | Shares the rate-limit window across API replicas. **Unset ⇒ per-replica limiting.** Point it at the broker the stack already runs, on its own database: `redis://redis:6379/2`. Worker serves no HTTP, so it needs none. |
 
 Full annotated list, including the frontend and LLM variables: **`.env.example`**.
@@ -413,6 +417,8 @@ imported by shipped code, or an imported one is not declared.
 
 ## Evidence already gathered (in-repo, no Docker)
 
+- **Scans without a broker** — `backend/tests/test_scan_queue.py`: the request
+  returns before the scan, one scan runs at a time, limits and lost scans.
 - **Eager wiring** — `backend/tests/test_celery.py` (in the default suite): eager
   default without a broker; the task defers to `main.run_scan_pipeline`; worker
   owns zombie recovery; the API skips recovery in broker mode.
@@ -514,7 +520,10 @@ re-analysis. Both are now bounded.
 | Variable | Default | Effect |
 |---|---|---|
 | `MAX_CACHE_MB` | `5120` | Combined ceiling across both caches. When exceeded, least-recently-scanned repositories are evicted — clone and prior together — at the start of the next scan. |
-| `MAX_REPO_MB` | `1024` | Ceiling on a single repository. A clone growing past it is killed mid-flight, the partial tree deleted, and the scan fails with a clear error. |
+| `MAX_REPO_MB` | `1024` | Ceiling on a single repository. A clone growing past it is killed mid-flight, the partial tree deleted, and the scan fails with a clear error. Fetches and checkouts of a cached clone are watched too. |
+| `MAX_FILE_CACHE_MB` | `512` | Ceiling on the per-file review cache. The oldest entries go first. |
+| `MAX_SCANS_PER_REPO` | `10` | Finished scans kept for one repository. |
+| `MAX_STORED_SCANS` | `200` | Finished scans kept in total. Older ones are deleted when a scan finishes. |
 
 Eviction runs inline at the start of a scan, not on a timer. An idle
 deployment therefore reclaims nothing until the next scan arrives — which is

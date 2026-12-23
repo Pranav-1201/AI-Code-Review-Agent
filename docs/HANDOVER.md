@@ -5,31 +5,47 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-23 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-2/truth`, local only, not
-pushed.
+`8e63d526` · **Branch at handover:** `phase-3/service-hardening`, local only,
+not pushed.
 
-**2026-12-23 — Phase 2 (Truth) is built and passes locally. CI has not seen
-it.** Decision D39 has the reasons, `docs/ACCURACY.md` the measurements.
+**2026-12-23 — Phase 3 (Service hardening) is built and passes locally. CI has
+not seen it.** Decisions D40 to D43 have the reasons, `docs/FLOW.md` the new
+path of a scan.
 
-- A re-scan of pallets/click at `656c391b` went from 72 unused imports and 22
-  unused functions to none of either. The one dependency listed is the real
-  one, and 59 of 86 files have no suggestions instead of a stock sentence.
-- `pyproject.toml` and `setup.py` are parsed, through `manifest_reader.py`.
-- Rankings use the worst function in a file. Dependencies with an unknown
-  version are "Not Compared".
-- `backend/benchmark/run_accuracy.py` checks the detectors on 14 pinned
-  repositories against pyflakes, bandit, radon and a list of unused functions
-  read by hand. It is a CI job of its own, and has only run on Windows so far:
-  if the first Linux run misses a floor, look for a platform difference and do
-  not lower it. **Read what the tools agree on too.** Unused functions scored
-  0.919 against vulture and 0.097 when read. **Changing a detector means raising `ANALYZER_VERSION`** in
-  `incremental.py`; without it a re-scan serves stored results.
+- `POST /scan` answers in under 50 ms (measured without a broker; with one it
+  only sends a message). Scans wait in a
+  queue, run one at a time, and the page shows the place in the queue.
+- click's report is 196 kB (it was 4,046). Code is loaded one file at a time.
+- Memory after ten scans of ten different repositories was 130 MB, and never
+  above 133 after any of them; the most sampled during a scan, with its
+  processes, was 241 MB. **Provisional ceiling: 200 MB resident after ten scans.** Pranav
+  has not confirmed that number.
+- A failed scan says why in one sentence. `/settings` and the machine-learning
+  code are gone. Every report names its commit.
+- Linux only, so first run in CI: the billiard pool with its time limit, the
+  symlink test, and the `request_body` limit in the Caddyfile.
+- In a test that posts a scan, call `scan_queue.wait_idle()` before asserting.
 
-Measured this session: pytest **632 passed / 7 skipped**, vitest **192 passed /
-23 files**, lint 0, `tsc -b` exit 0, build clean, Playwright **26 passed**, both
-benchmark gates pass with no threshold lowered.
+Measured this session: pytest **718 passed / 8 skipped**, vitest **200 passed / 23 files**, lint 0, `tsc` exit 0,
+build clean, Playwright **26 passed**, both benchmark gates pass with no
+threshold lowered.
 
-**Next:** push and open the pull request when Pranav says so, then Phase 3.
+**Pranav has to edit `.env.example`**, which an assistant may not open. Remove
+`ENABLE_CODEBERT` and `HUGGINGFACE_TOKEN` if they are there. The new variables
+are in the table in `DEPLOYMENT.md`; all have defaults.
+
+**Next:** push and open the pull request when Pranav says so, then Phase 5
+(phase order 1, 2, 3, 5, 6, 4, 7, 8).
+
+**2026-12-23 — Phase 2 (Truth) is merged** (pull request 5, `381a14c`), with CI,
+Audit and the image publish green on `main`. Decision D39 has the reasons,
+`docs/ACCURACY.md` the measurements.
+
+- `run_accuracy.py` checks the detectors on 14 pinned repositories, as a CI job
+  of its own. **Read what the tools agree on too**: unused functions scored 0.919
+  against vulture and 0.097 when read.
+- **Changing a detector means raising `ANALYZER_VERSION`** in `incremental.py`.
+  Without it a re-scan serves stored results.
 
 **2026-12-23 — Phase 1 (CI and hygiene) is merged** (pull request 4,
 `f7325de`), with CI, Audit and the image publish green on `main`.

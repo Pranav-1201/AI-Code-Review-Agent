@@ -73,6 +73,7 @@ services:
       ANALYSIS_MAX_WORKERS: ${ANALYSIS_MAX_WORKERS:-}
       MAX_SCANS_PER_REPO: ${MAX_SCANS_PER_REPO:-}
       MAX_STORED_SCANS: ${MAX_STORED_SCANS:-}
+      MAX_FILE_CACHE_MB: ${MAX_FILE_CACHE_MB:-}
     volumes:
       - scan-data:/data
     depends_on:
