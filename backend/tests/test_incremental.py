@@ -142,3 +142,15 @@ def test_a_clone_without_old_contents_is_enough_to_compare(tmp_path):
     origin.rename(tmp_path / "gone")
 
     assert incremental.changed_files(str(clone), old) == {"before.py", "after.py"}
+
+
+def test_a_changed_file_is_found_whatever_its_name(tmp_path):
+    """A name git's output could lose keeps the old verdict on new code."""
+    repo = _build_repo(tmp_path / "repo", n=1)
+    old = incremental.head_sha(str(repo))
+    names = {" first.py", "été.py", "a b.py"}
+    for name in names:
+        (repo / name).write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "names")
+    assert incremental.changed_files(str(repo), old) == names

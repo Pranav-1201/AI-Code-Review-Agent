@@ -24,7 +24,7 @@ import json
 import hashlib
 from typing import Optional, Set, List, Dict
 
-from backend.app.git_client import run_git
+from backend.app.git_client import run_git_bytes
 from backend.app.paths import cache_dir
 
 # Inside the per-file CacheManager store's directory.
@@ -70,14 +70,16 @@ def changed_files(repo_path: str, since_sha: str) -> Optional[Set[str]]:
     if not since_sha:
         return None
     try:
-        # Without --no-renames git reads the contents of both files. A clone
-        # does not have the old ones, and git would download them here, past
-        # the size limit. Both names of a rename are in the list either way.
-        listed = run_git(repo_path, "diff-tree", "-r", "-z", "--name-only", "--no-renames",
-                         since_sha, "HEAD", timeout=60)
+        # Without --no-renames git reads the contents of both files, and a clone
+        # does not have the old ones. Both names of a rename are in the list
+        # either way.
+        listed = run_git_bytes(repo_path, "diff-tree", "-r", "-z", "--name-only",
+                               "--no-renames", since_sha, "HEAD", timeout=60)
     except Exception:
         return None  # since_sha not in this clone, or not a repository
-    return {path for path in listed.split("\0") if path}
+    # Decoded as the walk over the checkout decodes names, or a changed file
+    # would not be recognised and would keep its old findings.
+    return {os.fsdecode(path) for path in listed.split(b"\0") if path}
 
 
 # ----------------------------------------------------------

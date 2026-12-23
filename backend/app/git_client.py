@@ -33,14 +33,27 @@ def git_env() -> dict:
     return env
 
 
-def run_git(repo_dir: str, *args: str, timeout: int) -> str:
-    """Run one git command inside repo_dir and return its output.
+def run_git_bytes(repo_dir: str, *args: str, timeout: int) -> bytes:
+    """Run one git command inside repo_dir and return exactly what it printed.
+
+    It may not download. A clone lacks the contents of old files, and git would
+    fetch them, or any commit a stranger names, past the size limit that
+    disk_guard puts on clone, fetch and reset.
 
     Raises CalledProcessError, carrying stderr, or TimeoutExpired.
     """
-    done = subprocess.run(
-        [*GIT, "-C", repo_dir, *args],
-        check=True, timeout=timeout, env=git_env(),
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    return done.stdout.strip()
+    try:
+        return subprocess.run(
+            [*GIT, "-C", repo_dir, *args],
+            check=True, timeout=timeout, capture_output=True,
+            env={**git_env(), "GIT_NO_LAZY_FETCH": "1"},
+        ).stdout
+    except subprocess.CalledProcessError as error:
+        error.stderr = error.stderr.decode("utf-8", errors="replace")
+        raise
+
+
+def run_git(repo_dir: str, *args: str, timeout: int) -> str:
+    """run_git_bytes as trimmed text. Not for file names, which can hold
+    spaces at either end and bytes that are not UTF-8."""
+    return run_git_bytes(repo_dir, *args, timeout=timeout).decode("utf-8", errors="replace").strip()

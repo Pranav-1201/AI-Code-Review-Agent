@@ -22,6 +22,7 @@
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -365,6 +366,19 @@ def reset_with_limit(repo_dir, ref, max_mb=None, timeout=180, poll_seconds=2.0):
                  repo_dir, max_mb, timeout, poll_seconds)
 
 
+def _kill_tree(proc):
+    """Kill git and the processes it started. The download runs in one of
+    those, and would go on filling the disk after git itself is gone."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.kill()
+
+
 def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
     """Run git, and kill it when `dest` grows past the cap or time runs out."""
     limit_mb = max_mb if max_mb is not None else max_repo_mb()
@@ -373,7 +387,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
     # A file, not a pipe: nobody reads while git runs, and a full pipe would
     # stop git until the timeout.
     said = tempfile.TemporaryFile()
-    proc = subprocess.Popen(argv, env=git_env(), stderr=said)
+    proc = subprocess.Popen(argv, env=git_env(), stderr=said, start_new_session=True)
 
     breach = {"size": None}
     done = threading.Event()
@@ -383,7 +397,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
             size = dir_size_bytes(dest)
             if size > limit_bytes:
                 breach["size"] = size
-                proc.kill()
+                _kill_tree(proc)
                 return
 
     watcher = threading.Thread(target=_watch, daemon=True)
@@ -398,7 +412,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
         # `finally` below stops the watchdog, so it would go on growing `dest`
         # completely unmonitored: precisely the failure this guard exists to
         # prevent. Kill it, then clear the partial tree.
-        proc.kill()
+        _kill_tree(proc)
         proc.wait()
         done.set()
         watcher.join(timeout=5)

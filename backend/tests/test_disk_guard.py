@@ -8,6 +8,7 @@ clone timeout was never a size limit — a fast link moves many gigabytes well
 inside it.
 """
 
+import time
 import os
 import stat
 import subprocess
@@ -409,3 +410,18 @@ def test_a_completed_prior_still_outranks_the_clone_dir_mtime(caches):
     )
 
     assert evicted == ["old"]
+
+
+def test_the_processes_git_started_are_killed_with_it(tmp_path):
+    """git downloads in a child of its own. One that outlives the limit goes on
+    filling the disk with nobody watching."""
+    beat = tmp_path / "beat"
+    child = f"import time\nwhile True:\n    open({str(beat)!r}, 'a').write('x'); time.sleep(0.05)"
+    parent = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}]).wait()"
+    with pytest.raises(subprocess.TimeoutExpired):
+        disk_guard.clone_with_limit("https://github.com/a/b", str(tmp_path / "clone"), timeout=2,
+                                    command=[sys.executable, "-c", parent])
+    size = beat.stat().st_size
+    assert size > 0
+    time.sleep(0.5)
+    assert beat.stat().st_size == size

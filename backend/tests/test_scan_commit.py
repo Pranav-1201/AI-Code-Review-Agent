@@ -103,11 +103,15 @@ def test_a_clone_has_the_whole_history_without_the_old_contents(origin, tmp_path
     assert scan(side)[1] == ["old.py", "side.py"]
 
 
-def test_a_commit_that_no_branch_or_tag_has_is_refused(origin):
+def test_a_commit_that_no_branch_or_tag_has_is_refused(origin, tmp_path):
     scan, _old, new, _side, fork, repo = origin
     assert _git(repo, "cat-file", "-t", fork) == "commit"
     assert scan(fork, fails=True) == "commit_not_found"
     assert scan("1" * 40, fails=True) == "commit_not_found"
+    # Refused without being downloaded: that would be outside the size limit.
+    clone = next((tmp_path / "clones").iterdir())
+    with pytest.raises(subprocess.CalledProcessError):
+        git_client.run_git(str(clone), "cat-file", "-e", fork, timeout=20)
     assert scan()[0]["commit_sha"] == new       # the clone still works
     _git(repo, "tag", "v1", fork)
     assert scan(fork)[1] == ["fork.py", "old.py"]
