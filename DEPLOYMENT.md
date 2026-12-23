@@ -89,8 +89,8 @@ Confirm each of these yourself. None of them is asserted by this repository.
 - [ ] `curl -fsS https://<host>/config.js` contains your key, and a scan
       started from the UI does not fail with "Unauthorized".
 - [ ] The app loads at `https://<host>/`.
-- [ ] A deep link such as `https://<host>/history/x` survives a browser
-      refresh (proves Caddy's `try_files` is serving the SPA shell).
+- [ ] The address of a report, `https://<host>/r/<id>`, survives a browser
+      refresh (proves Caddy serves the app for it).
 - [ ] A scan's live progress updates continuously rather than arriving all at
       once at the end (proves SSE is not being buffered).
 - [ ] `curl http://<host>:8000/health` **fails to connect.** Success means the

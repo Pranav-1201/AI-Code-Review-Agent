@@ -26,7 +26,7 @@ on, only paraphrases findings that already exist. It never detects anything.
 | Store | SQLite with WAL (`backend/database/`) |
 | Analysis | Pure Python stdlib `ast`; iterative Tarjan SCC for call graphs |
 | LLM | Anthropic, gated behind `ENABLE_ANTHROPIC` + a key, paraphrase-only |
-| Frontend | React 18 + TypeScript, Vite 6, Tailwind, shadcn/ui, Recharts |
+| Frontend | React 18 + TypeScript, Vite 6, Tailwind, shadcn/ui |
 | Edge | Caddy, single origin, auto-TLS |
 | Images | Docker Compose, sha-tagged images on GHCR |
 
@@ -72,6 +72,8 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 │       ├── scan_manager.py          scan store: admission, progress, reports, retention
 │       ├── cache_manager.py         per-file analysis cache
 │       ├── incremental.py           prior store, re-scan diffing
+│       ├── scan_changes.py          new and gone findings since the previous scan
+│       ├── badge.py                 the score as an SVG
 │       ├── scan_queue.py            hands a scan to Celery or the local thread
 │       ├── celery_app.py            queue config (reads env at IMPORT time)
 │       └── tasks.py                 the Celery task
@@ -80,8 +82,9 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
 └── frontend/src/
     ├── lib/routes.ts      single route table — imports NOTHING
     ├── lib/api.ts         every backend call goes through here
-    ├── components/        DashboardLayout, AppSidebar, ui/ (shadcn)
-    └── pages/             17 pages, lazily loaded
+    ├── lib/examples.ts    the stored example reports in public/examples/
+    ├── components/        Layout (top bar), report/ (the sections), ui/ (shadcn)
+    └── pages/             Home, Report, RepoLatest, Example, MyScans, NotFound
 ```
 
 **The `analysis/` vs `services/` split is the load-bearing boundary.**
@@ -127,8 +130,10 @@ These are decisions, not accidents. Rationale in `docs/DECISIONS.md`.
   dependencies in the analysis layer.
 - `api_guard` reads env **at call time**; `celery_app` reads at **import time**.
   The first is testable, the second is not. Copy the first.
-- The clone cache keeps a **full** clone (not `--depth 1`) so re-scans can diff
-  HEAD against the previous SHA and re-analyze only what changed.
+- The clone cache keeps the **whole history without old file contents**
+  (`--filter=blob:none`, not `--depth 1`), so re-scans can diff HEAD against the
+  previous SHA and re-analyze only what changed. git downloads a content it
+  lacks, so only commands under `disk_guard`'s limits may need one.
 - Analysis prefers **false negatives over false positives** by design — except
   in the three detectors Phase G is fixing, where that principle is currently
   inverted.
@@ -141,4 +146,3 @@ These are decisions, not accidents. Rationale in `docs/DECISIONS.md`.
 - `repository_review_engine.review_repository` — cyclomatic complexity **58**
 - One worker, one scan at a time: a second worker needs a clone directory per
   scan and recovery that knows which worker owned what
-- `frontend/src/pages/Index.tsx` is a dead placeholder
