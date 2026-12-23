@@ -439,7 +439,7 @@ run by hand on Windows:
 | Job | Steps |
 |-----|-------|
 | `backend` | `pip install -r requirements.lock` → `pytest -q` → `run_benchmark.py --gate` |
-| `frontend` | `npm ci` → `npx tsc --noEmit` → `npm run build` |
+| `frontend` | `npm ci` → `npx tsc -b` → `npm run build` |
 
 No environment variables are set, on purpose: every optional integration is off
 by default, `API_KEY` unset exercises the open-API path, and `CELERY_BROKER_URL`

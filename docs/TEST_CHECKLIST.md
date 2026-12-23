@@ -39,7 +39,7 @@ cd frontend && npx vitest run
 ### 3. Typecheck
 
 ```
-cd frontend && npx tsc --noEmit
+cd frontend && npx tsc -b      # not --noEmit: the root config only holds references
 ```
 
 **Expected:** exit code 0, no output. Any output at all is a failure.
