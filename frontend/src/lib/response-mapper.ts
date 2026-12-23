@@ -92,7 +92,9 @@ export function mapApiResponse(data: WireReport, repoUrl: string): ScanReport {
   const dependencies: Dependency[] = (data.dependencies || []).map((d: WireDependency) => ({
     name: d.name || d.package || "unknown",
     version: d.version || d.current_version || "unknown",
-    latestVersion: d.latest_version || d.latestVersion || d.version || "unknown",
+    // Never fall back to the installed version: that would make a package whose
+    // latest release was not looked up compare as current.
+    latestVersion: d.latest_version || d.latestVersion || "unknown",
     isOutdated: d.is_outdated ?? d.isOutdated ?? false,
     riskLevel: mapSeverity(d.risk_level || d.riskLevel || "Low"),
     vulnerabilities: normalizeVulnerabilities(d.vulnerabilities),
@@ -100,6 +102,7 @@ export function mapApiResponse(data: WireReport, repoUrl: string): ScanReport {
     // one we know nothing about, and guessing "checked" would present an
     // unknown as an all-clear — the exact confusion S5 exists to remove.
     vulnLookup: d.vuln_lookup || d.vulnLookup || "skipped",
+    scope: d.scope,
     constraint: d.constraint || "",
     versionSource: d.version_source || d.versionSource || "unspecified",
   }));

@@ -201,13 +201,32 @@ _DESERIALIZE = {
 }
 
 
-def match_sink(node: ast.Call) -> Optional[Tuple[str, str, List[ast.expr]]]:
-    """(sink_name, category, [tainted-arg exprs]) for a dangerous call, else None."""
+def from_imports(tree: ast.AST) -> Dict[str, str]:
+    """`from subprocess import run as r` gives {"r": "subprocess.run"}."""
+    return {alias.asname or alias.name: f"{node.module}.{alias.name}"
+            for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module
+            for alias in node.names}
+
+
+def match_sink(node: ast.Call,
+               imported: Optional[Dict[str, str]] = None) -> Optional[Tuple[str, str, List[ast.expr]]]:
+    """(sink_name, category, [tainted-arg exprs]) for a dangerous call, else None.
+
+    `imported` is from_imports() of the module. Without it a bare `run(x)` is
+    not matched, because the name alone does not say whose `run` it is.
+    """
     fn = node.func
 
     if isinstance(fn, ast.Name):
         if fn.id in _CODE_EXEC_BUILTINS and node.args:
             return (fn.id, "code_exec", [node.args[0]])
+        module, _, attr = (imported or {}).get(fn.id, "").rpartition(".")
+        command = node.args[:1] or [k.value for k in node.keywords if k.arg == "args"]
+        if command and ((module == "subprocess" and attr in _SUBPROCESS_ATTRS)
+                        or (module == "os" and attr in {"system", "popen"})):
+            return (f"{module}.{attr}", "command", command)
+        if (module, attr) in _DESERIALIZE and node.args:
+            return (_DESERIALIZE[(module, attr)], "deserialization", [node.args[0]])
         return None
 
     if isinstance(fn, ast.Attribute):
@@ -216,8 +235,10 @@ def match_sink(node: ast.Call) -> Optional[Tuple[str, str, List[ast.expr]]]:
         if attr in {"system", "popen"} and _is_name(fn.value, "os") and node.args:
             return (f"os.{attr}", "command", [node.args[0]])
         # subprocess.run/call/Popen/check_output/check_call (or aliased receiver)
-        if attr in _SUBPROCESS_ATTRS and node.args:
-            return (f"subprocess.{attr}", "command", [node.args[0]])
+        if attr in _SUBPROCESS_ATTRS:
+            command = node.args[:1] or [k.value for k in node.keywords if k.arg == "args"]
+            if command:
+                return (f"subprocess.{attr}", "command", command)
         # unsafe deserialization
         if isinstance(fn.value, ast.Name):
             key = (fn.value.id, attr)
@@ -395,10 +416,11 @@ def build_taint_map(tree: ast.AST, st: SymbolTable) -> Dict[ast.Call, TaintVerdi
     verdict by node identity (no fragile line matching). Never raises.
     """
     out: Dict[ast.Call, TaintVerdict] = {}
+    imported = from_imports(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        sink = match_sink(node)
+        sink = match_sink(node, imported)
         if sink is None:
             continue
         sink_name, category, arg_nodes = sink
@@ -496,6 +518,8 @@ def propagate_interprocedural_taint(sources: Dict[str, str]) -> List[InterProcFi
     name_index: Dict[str, set] = defaultdict(set)   # module-level name -> qualnames
 
     for module, (tree, st, path) in modules.items():
+        imported = from_imports(tree)
+
         def collect(node, class_ctx):
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.ClassDef):
@@ -511,7 +535,7 @@ def propagate_interprocedural_taint(sources: Dict[str, str]) -> List[InterProcFi
                         for n in ast.walk(child):
                             if not isinstance(n, ast.Call):
                                 continue
-                            sink = match_sink(n)
+                            sink = match_sink(n, imported)
                             if sink is None:
                                 continue
                             sname, cat, arg_nodes = sink

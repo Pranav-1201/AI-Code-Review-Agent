@@ -5,6 +5,7 @@
 
 import os
 import ast
+import configparser
 from pathlib import Path
 from collections import Counter
 from typing import List, Dict
@@ -15,6 +16,7 @@ from backend.app.analysis.dead_code_detector import DeadCodeDetector
 from backend.app.analysis.complexity_analyzer import ComplexityAnalyzer
 from backend.app.analysis.cohesion_analyzer import size_verdict, NO_SIZE_FLAG
 from backend.app.analysis import js_structure
+from backend.app.analysis.manifest_reader import read_manifest, read_toml, table
 from backend.app.services import incremental
 
 
@@ -343,6 +345,29 @@ def compute_doc_coverage(code: str, language: str) -> tuple[float, int]:
     return round((documented / total) * 100, 1), (total - documented)
 
 
+def is_installable_package(repo_path) -> bool:
+    """True when the repository root builds a package other people import.
+
+    `[project]` alone is not enough: applications use it for their dependency
+    list. A build system beside it is what makes the result installable.
+    """
+    root = Path(repo_path)
+    if (root / "setup.py").is_file():
+        return True
+
+    data = read_toml(root / "pyproject.toml")
+    named = table(data, "project") or table(data, "tool", "poetry")
+    if named and table(data, "build-system"):
+        return True
+
+    config = configparser.ConfigParser(interpolation=None)
+    try:
+        config.read_string(read_manifest(root / "setup.cfg") or "")
+    except configparser.Error:
+        return False
+    return config.has_option("metadata", "name")
+
+
 # ----------------------------------------------------------
 # Worker Function
 # ----------------------------------------------------------
@@ -441,7 +466,7 @@ def _analyze_file_worker(args):
     # Dead code detection (Python only)
     dead_code = {"unused_imports": [], "unused_variables": []}
     if ext == ".py":
-        dead_code = dead_code_detector.analyze(code)
+        dead_code = dead_code_detector.analyze(code, str(path))
 
     # Complexity analysis (Python only)
     complexity_results = []
@@ -453,6 +478,7 @@ def _analyze_file_worker(args):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     metrics = complexity_analyzer.analyze_function(node, role=file_role) # Chunk 0: thread FINE role
                     metrics["function"] = node.name
+                    metrics["line"] = node.lineno
                     complexity_results.append(metrics)
         except Exception:
             pass
@@ -701,7 +727,8 @@ class RepoAnalyzer:
         # functions, with dynamic-dispatch and entrypoint awareness.
         code_files = [f for f in files_data if f.get("is_code", True)]
         sources = {f["file_path"]: f.get("content", "") for f in code_files}
-        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(sources)
+        dead_by_path = self.dead_code_detector.detect_repository_dead_functions(
+            sources, public_api=is_installable_package(repo_path))
 
         for file in code_files:
             file["dead_code"]["unused_functions"] = dead_by_path.get(file["file_path"], [])

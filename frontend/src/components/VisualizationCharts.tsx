@@ -19,6 +19,7 @@ import {
   ScatterChart, Scatter, ZAxis, CartesianGrid,
   type TooltipProps,
 } from "recharts";
+import { dependencyState } from "@/lib/dependencies";
 import type { ScanReport } from "@/lib/types";
 
 // Custom tooltip matching the dark theme
@@ -78,13 +79,13 @@ export default function VisualizationCharts({
     (f) => f.cyclomaticComplexity > 0 || f.issues.length > 0 || f.score < 100
   );
 
-  // Complexity: top 15 files sorted by CC
+  // Complexity: top 15 files by their worst function
   const complexityData = [...codeFiles]
-    .sort((a, b) => b.cyclomaticComplexity - a.cyclomaticComplexity)
+    .sort((a, b) => b.maxCyclomaticComplexity - a.maxCyclomaticComplexity)
     .slice(0, 15)
     .map((f) => ({
       name: f.name.replace(/\.[^/.]+$/, ""),
-      complexity: f.cyclomaticComplexity,
+      complexity: f.maxCyclomaticComplexity,
       score: f.score,
     }));
 
@@ -117,24 +118,25 @@ export default function VisualizationCharts({
   const avgDoc = summary.avg_documentation_coverage ?? Math.round(files.reduce((s, f) => s + (f.documentationCoverage ?? 0), 0) / Math.max(files.length, 1));
   const avgCC = summary.avg_cyclomatic_complexity ?? Math.round(files.reduce((s, f) => s + (f.cyclomaticComplexity ?? 0), 0) / Math.max(files.length, 1));
 
+  const compared = dependencies.filter((d) => dependencyState(d) !== "unknown");
+
   const radarData = [
     { metric: "Security", value: secScore },
     { metric: "Quality", value: Math.round(summary.avg_score) },
     { metric: "Docs", value: avgDoc },
     { metric: "Simplicity", value: Math.max(0, Math.round(100 - Math.min(avgCC * 2, 80))) },
-    {
+    // Left out when no version could be compared, rather than drawn as 100.
+    ...(compared.length > 0 ? [{
       metric: "Dependencies",
-      value: dependencies.length === 0
-        ? 100
-        : Math.round((dependencies.filter((d) => !d.isOutdated).length / dependencies.length) * 100),
-    },
+      value: Math.round((compared.filter((d) => !d.isOutdated).length / compared.length) * 100),
+    }] : []),
   ];
 
   // Scatter: score vs complexity
   const scatterData = codeFiles.map((f) => ({
     name: f.name,
     score: f.score,
-    complexity: f.cyclomaticComplexity,
+    complexity: f.maxCyclomaticComplexity,
     lines: f.linesOfCode,
   }));
 
@@ -145,7 +147,7 @@ export default function VisualizationCharts({
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-primary" />
-            Complexity by File (Top 15)
+            Worst Function per File (Top 15)
           </CardTitle>
         </CardHeader>
         <CardContent>

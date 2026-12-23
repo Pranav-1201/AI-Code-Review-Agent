@@ -1132,3 +1132,37 @@ Opus 5.6 session `8e63d526`).
 
 **Accepted cost.** A volume created by an older image needs one `chown`, given
 in `DEPLOYMENT.md`. Local history does not follow the move by itself.
+
+## D39 — Report less, and measure it on code nobody here wrote
+
+**Date:** 2026-12-23 · **Decided by:** Pranav set the Phase 2 scope; the choices
+below were made while building it (Claude Opus 5.6 session `8e63d526`).
+
+**Decision.**
+
+- **An installable package is judged as a library.** With a `setup.py`, or a
+  build system and a project name, only private functions can be reported as
+  unused. The callers of public ones are in other repositories.
+- **A `subprocess` call is Low when no shell is certain**, as bandit rates it. A
+  shell, an undecided shell with a dynamic command, or input from a request
+  raises it.
+- **Nothing to say means saying nothing.** Clean files get no advice and no
+  summary. An unknown version is "Not Compared", never "Up to Date".
+- **Manifests are parsed, never searched and never run**, through one reader
+  that refuses symlinks and oversized files.
+- **Stored results carry `ANALYZER_VERSION`.** Raise it with every change to
+  what a detector reports, or a re-scan serves the old answer for each
+  unchanged file.
+- **The accuracy gate has no list of excused findings**, because such a list
+  grows until the number means nothing. What it leaves out by rule is stated in
+  `docs/ACCURACY.md`.
+- **Unused functions are scored against a list read by hand.** Vulture agreed
+  with 57 of 62 reports and 56 of the 62 were wrong. Agreement between two tools
+  is not evidence when they share a blind spot.
+- **A function a framework could call is not reported**: named in a string,
+  wrapped by an outside decorator, or in a class that is passed on.
+- **The number to quote is the one from before the fixes** (`docs/ACCURACY.md`).
+
+**Accepted cost.** Recall for unused imports went from 0.888 to 0.870. A missed
+unused import costs a reader nothing; a false one costs their trust. The
+accuracy job clones 14 repositories, so CI now depends on those staying public.

@@ -28,6 +28,10 @@ export default function AISuggestions() {
         <p className="text-muted-foreground mt-1">Explanations and suggestions per file, each labelled with its source</p>
       </div>
 
+      {filesWithSuggestions.length === 0 && (
+        <p className="text-sm text-muted-foreground">Nothing to suggest. No file in this scan had a finding.</p>
+      )}
+
       <div className="space-y-4">
         {filesWithSuggestions.map((file) => (
           <Card key={file.path} className="bg-card border-border/50">

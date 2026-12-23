@@ -28,7 +28,7 @@ export default function CodeQuality() {
       : 0);
 
   const maxComplexity = prodFiles.length > 0
-    ? Math.max(...prodFiles.map(f => f.cyclomaticComplexity))
+    ? Math.max(...prodFiles.map(f => f.maxCyclomaticComplexity))
     : 0;
 
   const avgDocCoverage = summary.avg_documentation_coverage
@@ -122,8 +122,8 @@ export default function CodeQuality() {
           <CardHeader><CardTitle className="flex items-center gap-2"><Zap className="w-5 h-5 text-warning" /> Most Complex Files</CardTitle></CardHeader>
           <CardContent className="space-y-4 max-h-[500px] overflow-y-auto pr-2">
             {prodFiles
-              .filter(f => f.cyclomaticComplexity > 0)
-              .sort((a, b) => b.cyclomaticComplexity - a.cyclomaticComplexity)
+              .filter(f => f.maxCyclomaticComplexity > 0)
+              .sort((a, b) => b.maxCyclomaticComplexity - a.maxCyclomaticComplexity)
               .slice(0, 20)
               .map((file) => (
                 <div key={file.path} className="space-y-1">
@@ -132,15 +132,15 @@ export default function CodeQuality() {
                       <FileCode className="w-4 h-4 text-muted-foreground shrink-0" />
                       <span className="truncate">{getDisplayName(file, files)}</span>
                     </span>
-                    <span className={`font-mono text-sm font-bold ${getComplexityColor(file.cyclomaticComplexity)} shrink-0 pl-2`}>
-                      CC: {file.cyclomaticComplexity}
+                    <span className={`font-mono text-sm font-bold ${getComplexityColor(file.maxCyclomaticComplexity)} shrink-0 pl-2`}>
+                      CC: {file.maxCyclomaticComplexity}
                     </span>
                   </div>
                   {/* Custom progress bar to support color change */}
                   <div className="h-1.5 w-full bg-secondary/50 rounded-full overflow-hidden">
                     <div
-                      className={`h-full ${getComplexityProgressBar(file.cyclomaticComplexity)} transition-all`}
-                      style={{ width: `${Math.min(file.cyclomaticComplexity * 5, 100)}%` }}
+                      className={`h-full ${getComplexityProgressBar(file.maxCyclomaticComplexity)} transition-all`}
+                      style={{ width: `${Math.min(file.maxCyclomaticComplexity * 2, 100)}%` }}
                     />
                   </div>
                 </div>

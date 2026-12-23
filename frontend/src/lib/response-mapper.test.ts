@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { dependencyState } from "./dependencies";
 import { mapApiResponse, getDisplayName } from "./response-mapper";
 import type { FileAnalysis } from "./types";
 
@@ -82,6 +83,16 @@ describe("mapApiResponse — dependency advisories", () => {
     );
 
     expect(report.dependencies[0].vulnerabilities).toEqual([]);
+  });
+});
+
+describe("mapApiResponse — npm dependency", () => {
+  it("does not read as current when its latest release was never looked up", () => {
+    const row = { name: "vite", version: "6.0.0", latest_version: "unknown", is_outdated: false,
+                  type: "node", scope: "runtime" as const, vuln_lookup: "checked" as const };
+    const [dep] = mapApiResponse({ dependencies: [row] }, REPO).dependencies;
+    expect(dependencyState(dep)).toBe("unknown");
+    expect(dep.scope).toBe("runtime");
   });
 });
 

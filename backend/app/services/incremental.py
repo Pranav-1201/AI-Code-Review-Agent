@@ -30,6 +30,12 @@ from backend.app.paths import cache_dir
 CACHE_DIR = str(cache_dir() / "incremental")
 
 
+# Bump when a detector changes what it reports. A re-scan reuses the stored
+# result of every unchanged file, so without this a fixed false positive would
+# stay in the report until someone happened to edit that file.
+ANALYZER_VERSION = "p2.8"
+
+
 def _repo(repo_path: str):
     # Imported lazily so a missing dependency degrades to full analysis
     # rather than breaking import of the whole analysis package.
@@ -92,7 +98,8 @@ def load_prior(repo_url: str) -> Optional[Dict]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and "sha" in data and "files" in data:
+        if (isinstance(data, dict) and "sha" in data and "files" in data
+                and data.get("analyzer") == ANALYZER_VERSION):
             return data
     except Exception:
         pass
@@ -108,7 +115,7 @@ def save_prior(repo_url: str, sha: Optional[str], files: List[Dict]) -> None:
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"sha": sha, "files": files}, f)
+            json.dump({"analyzer": ANALYZER_VERSION, "sha": sha, "files": files}, f)
         os.replace(tmp, path)  # atomic: readers never see a torn file
     except Exception:
         try:

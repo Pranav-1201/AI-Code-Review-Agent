@@ -139,6 +139,30 @@ jobs:
         # report-only and never affects the exit code.
         run: python backend/benchmark/run_benchmark.py --gate
 
+  accuracy:
+    name: Accuracy on real repositories
+    # Checks the analyzer against pyflakes, bandit, radon and a list read by hand
+    # on pinned public repositories. The fixture gate in the backend job covers the cases
+    # we thought of; this one covers code nobody here wrote. It clones from
+    # GitHub, as actions/checkout does, and a clone that fails is a red build:
+    # a gate that passes without measuring anything is worse than none.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Install the analyzer and, separately, the tools it is compared with
+        run: |
+          pip install -r requirements.lock
+          python -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install -r backend/benchmark/accuracy-tools.txt
+      - name: Accuracy gate
+        run: python backend/benchmark/run_accuracy.py --gate --tools "$RUNNER_TEMP/tools/bin/python"
+
   frontend:
     name: Frontend (lint + typecheck + build)
     runs-on: ubuntu-24.04

@@ -113,6 +113,9 @@ export interface Dependency {
    */
   vulnLookup: "checked" | "unreachable" | "skipped";
 
+  /** What the project needs it for. Absent in reports from older scans. */
+  scope?: "runtime" | "optional" | "build" | "dev";
+
   /** The specifier as written in the manifest, e.g. ">=2.0". Empty if none. */
   constraint: string;
 
@@ -155,6 +158,7 @@ export interface InsightIssue {
 export interface InsightFile {
   file_path: string;
   cyclomatic_complexity?: number;
+  max_cyclomatic_complexity?: number;
   score?: number;
 }
 

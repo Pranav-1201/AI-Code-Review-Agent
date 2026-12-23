@@ -64,10 +64,10 @@ export default function ScanResults() {
     .sort((a, b) => (b.issues.length + b.security.length * 2) - (a.issues.length + a.security.length * 2));
   const topPriorities = riskFiles.slice(0, 3);
 
-  // Most Complex Functions: production code only
+  // Files ranked by their worst function: production code only
   const mostComplexFiles = [...files]
-    .filter((f) => f.fileType === "production" && f.cyclomaticComplexity > 0)
-    .sort((a, b) => b.cyclomaticComplexity - a.cyclomaticComplexity)
+    .filter((f) => f.fileType === "production" && f.maxCyclomaticComplexity > 0)
+    .sort((a, b) => b.maxCyclomaticComplexity - a.maxCyclomaticComplexity)
     .slice(0, 5);
 
   // The full per-file table (all files worth showing) — heavy detail, so it
@@ -211,7 +211,8 @@ export default function ScanResults() {
                 is the whole fix — a reader could not tell whether a missing
                 test file was uncomplicated or simply not counted. */}
             <p className="text-xs text-muted-foreground">
-              Production files only — test files are excluded from this ranking.
+              Ranked by the most complex function in each file. Production files only —
+              test files are excluded.
             </p>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -224,8 +225,8 @@ export default function ScanResults() {
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">{file.complexity}</p>
                 </div>
-                <span className={`font-mono text-sm font-bold ${file.cyclomaticComplexity <= 10 ? "text-primary" : file.cyclomaticComplexity <= 30 ? "text-warning" : "text-destructive"}`}>
-                  CC: {file.cyclomaticComplexity}
+                <span className={`font-mono text-sm font-bold ${file.maxCyclomaticComplexity <= 10 ? "text-primary" : file.maxCyclomaticComplexity <= 30 ? "text-warning" : "text-destructive"}`}>
+                  CC: {file.maxCyclomaticComplexity}
                 </span>
               </div>
             ))}

@@ -38,7 +38,7 @@ export default function ExportReport() {
         `Complexity: ${f.complexity}`,
         `Issues: ${f.issues.length}`,
         ...f.issues.map((i) => `  [${i.severity}] ${i.message}`),
-        `Explanation: ${f.explanation}`,
+        ...(f.explanation ? [`Explanation: ${f.explanation}`] : []),
         "",
       ]),
     ];

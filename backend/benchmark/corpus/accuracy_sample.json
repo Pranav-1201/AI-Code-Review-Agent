@@ -1,0 +1,88 @@
+{
+  "repos": [
+    {
+      "name": "miguelgrinberg__microblog",
+      "url": "https://github.com/miguelgrinberg/microblog.git",
+      "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752",
+      "kind": "application"
+    },
+    {
+      "name": "miguelgrinberg__flasky",
+      "url": "https://github.com/miguelgrinberg/flasky.git",
+      "commit": "3beedd640b9146b0bd65c8c2ecf402b01798bc33",
+      "kind": "application"
+    },
+    {
+      "name": "Pylons__waitress",
+      "url": "https://github.com/Pylons/waitress.git",
+      "commit": "2b43237e9caa66f906d0f652f2519cc79ef969a5",
+      "kind": "library"
+    },
+    {
+      "name": "httpie__cli",
+      "url": "https://github.com/httpie/cli.git",
+      "commit": "5b604c37c6c67e18e7c3e9aee6c88a8c22b98345",
+      "kind": "library"
+    },
+    {
+      "name": "python-humanize__humanize",
+      "url": "https://github.com/python-humanize/humanize.git",
+      "commit": "064703fce8ba943a3d026d69e9720f1e963b5195",
+      "kind": "library"
+    },
+    {
+      "name": "benoitc__gunicorn",
+      "url": "https://github.com/benoitc/gunicorn.git",
+      "commit": "5ced50eedef45f46fa77702f6a6c5e3272bb9278",
+      "kind": "library"
+    },
+    {
+      "name": "psf__requests",
+      "url": "https://github.com/psf/requests.git",
+      "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "kind": "library"
+    },
+    {
+      "name": "tkem__cachetools",
+      "url": "https://github.com/tkem/cachetools.git",
+      "commit": "e1d6511a04d61a819c61691965b5bbdc7511418c",
+      "kind": "library"
+    },
+    {
+      "name": "pypa__packaging",
+      "url": "https://github.com/pypa/packaging.git",
+      "commit": "51b50e70b51e377dd3f3de6eb32abffb73918c67",
+      "kind": "library"
+    },
+    {
+      "name": "healthchecks__healthchecks",
+      "url": "https://github.com/healthchecks/healthchecks.git",
+      "commit": "54c16e9243a4e43a695ca24b1d547f266aa7fe17",
+      "kind": "application"
+    },
+    {
+      "name": "pallets__werkzeug",
+      "url": "https://github.com/pallets/werkzeug.git",
+      "commit": "48d43973bb934b4dd918a071f88c59deea84fdf0",
+      "kind": "library"
+    },
+    {
+      "name": "Textualize__rich",
+      "url": "https://github.com/Textualize/rich.git",
+      "commit": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
+      "kind": "library"
+    },
+    {
+      "name": "encode__httpx",
+      "url": "https://github.com/encode/httpx.git",
+      "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "kind": "library"
+    },
+    {
+      "name": "wagtail__bakerydemo",
+      "url": "https://github.com/wagtail/bakerydemo.git",
+      "commit": "b9db42707b62473786a4583d491ecb36aa327972",
+      "kind": "application"
+    }
+  ]
+}

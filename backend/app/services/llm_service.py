@@ -318,31 +318,20 @@ def _generate_explanation(
     depth = complexity.get("max_loop_depth", 0)
     branches = complexity.get("branches", 0)
 
-    # 1. Purpose Summary
-    purpose = f"This `{language}` file"
-    if file_name:
-        purpose += f" (`{file_name}`)"
-    if "test" in file_name.lower():
-        purpose += " contains test suites to verify functionality."
-    elif "example" in file_name.lower():
-        purpose += " provides usage examples and documentation."
-    elif total_lines > 200:
-        purpose += " acts as a core module, managing significant system logic."
-    else:
-        purpose += " provides focused utility or component logic."
-
-    # 2. Key Responsibilities
+    # 1. Contents. What the parser counted, never a guess at the purpose: the
+    # old text called any file over 200 lines "a core module, managing
+    # significant system logic".
     responsibilities = []
     if functions:
         fn_list = ", ".join(f"`{f}`" for f in functions[:5])
         suffix = f", plus {len(functions) - 5} more." if len(functions) > 5 else "."
-        responsibilities.append(f"Defines {len(functions)} core function(s): {fn_list}{suffix}")
+        responsibilities.append(f"Defines {len(functions)} function(s): {fn_list}{suffix}")
     if imports:
         responsibilities.append(
-            f"Integrates with {len(imports)} dependencies, including: {', '.join(imports[:3])}."
+            f"Imports {len(imports)} module(s), including: {', '.join(imports[:3])}."
         )
 
-    # 3. Design Observations
+    # 2. Design Observations
     design = []
     if doc_coverage < 100.0 and undocumented_count > 0:
         design.append(
@@ -354,8 +343,6 @@ def _generate_explanation(
         design.append(f"**Complexity:** High cyclomatic complexity ({cc}) indicates dense branching logic.")
     elif cc > 5:
         design.append(f"**Complexity:** Moderate complexity ({cc}) with {branches} branches.")
-    else:
-        design.append(f"**Complexity:** Logic is straightforward with minimal branching ({cc}).")
 
     # PHASE 2: same cohesion gate as the issue list — the prose must not
     # claim a size problem the issue list does not report.
@@ -365,7 +352,7 @@ def _generate_explanation(
             f"({cohesion.get('module_cohesion', 0):.2f}) may impact maintainability."
         )
 
-    # 4. Risk Analysis
+    # 3. Risk Analysis
     risks = []
     if security_issues:
         sev_counts = {}
@@ -382,16 +369,15 @@ def _generate_explanation(
             f"structural/style area(s) for improvement."
         )
 
-    if not risks:
-        risks.append("✅ **Health:** No critical security or structural risks detected.")
+    # Nothing observed and nothing found: say nothing.
+    if not design and not risks:
+        return "", "deterministic"
 
     # Assemble the deterministic Markdown (the grounding + the fallback)
-    md = f"### Purpose Summary\n{purpose}\n\n"
-    if responsibilities:
-        md += "### Key Responsibilities\n" + "\n".join(f"- {r}" for r in responsibilities) + "\n\n"
-    if design:
-        md += "### Design Observations\n" + "\n".join(f"- {d}" for d in design) + "\n\n"
-    md += "### Risk Analysis\n" + "\n".join(f"- {r}" for r in risks)
+    sections = (("Contents", responsibilities), ("Design Observations", design),
+                ("Risk Analysis", risks))
+    md = "\n\n".join(f"### {title}\n" + "\n".join(f"- {line}" for line in lines)
+                     for title, lines in sections if lines)
 
     # PHASE 5: hand the deterministic findings to the Anthropic explanation
     # layer. When ENABLE_ANTHROPIC + a key are set it returns a real, grounded
@@ -417,10 +403,10 @@ def _generate_explanation(
 def _generate_suggestions(
     complexity: Dict[str, Any],
     security_issues: List[Dict],
-    issues: List[Dict],
     functions: List[str],
     imports: List[str],
     code: str,
+    issues: List[Dict] = None,
     cohesion: Dict[str, Any] = None
 ) -> List[str]:
     """
@@ -452,7 +438,11 @@ def _generate_suggestions(
             suggestions.append(
                 "Use parameterized queries or an ORM instead of string concatenation for SQL."
             )
-        if "Command Injection" in sec_types:
+        uses_shell = any(
+            marker in str(s.get("description", ""))
+            for s in security_issues if isinstance(s, dict)
+            for marker in ("shell=True", "os.system"))
+        if "Command Injection" in sec_types and uses_shell:
             suggestions.append(
                 "Use subprocess with list arguments instead of shell commands."
             )
@@ -481,16 +471,8 @@ def _generate_suggestions(
             "and consider lazy loading."
         )
 
-    # Fallback if nothing specific
-    if not suggestions:
-        if complexity.get("time_complexity") == "O(1)":
-            suggestions.append("Code structure appears efficient for typical input sizes.")
-        else:
-            suggestions.append(
-                "Code complexity is manageable. Consider adding docstrings "
-                "for better documentation."
-            )
-
+    # No fallback. An empty list is the answer for a file with nothing wrong;
+    # filler on two files in three teaches the reader to skip the section.
     return suggestions
 
 
@@ -656,8 +638,10 @@ Code:
 
     # Extract doc coverage if passed via complexity_metrics metadata
     _doc_coverage = 0.0
+    _undocumented = 0
     if complexity_metrics and len(complexity_metrics) > 0:
         _doc_coverage = complexity_metrics[0].get("_doc_coverage", 0.0)
+        _undocumented = complexity_metrics[0].get("_undocumented_count", 0)
 
     # PHASE 5: junior/senior explanation-depth toggle (caller-controlled).
     explanation_depth = kwargs.get("explanation_depth", "senior")
@@ -672,6 +656,7 @@ Code:
         imports=imports,
         language=language,
         doc_coverage=_doc_coverage,
+        undocumented_count=_undocumented,
         file_name=_filename,
         cohesion=cohesion,
         depth=explanation_depth,

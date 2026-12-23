@@ -103,3 +103,13 @@ would reasonably want to see those, so they are left in.
    that output — every finding is either a labelled expected issue or a genuine
    false positive; never pad labels to force a passing number.
 4. Set/adjust `thresholds.json` to the new measured baseline.
+
+A detector fix starts here: add the fixture first and watch the gate fail.
+F10 to F12 (Phase 2) cover package imports, library functions and import forms.
+
+## Accuracy on real code
+
+`run_accuracy.py` checks the analyzer against pyflakes, bandit, radon and a list
+read by hand on 14 pinned public repositories and fails below `corpus/accuracy_floors.json`.
+The results, and how to read them, are in `docs/ACCURACY.md`. The tools need an
+environment of their own; the header of the script has the commands.
