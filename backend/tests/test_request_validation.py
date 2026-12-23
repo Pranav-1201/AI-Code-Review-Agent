@@ -53,13 +53,6 @@ def test_explanation_depth_is_a_closed_list(client, no_clone, depth):  # noqa: F
     assert not no_clone
 
 
-@pytest.mark.parametrize("limit, status", [
-    ("-1", 422), ("0", 422), ("101", 422), ("many", 422), ("1", 200), ("100", 200)])
-def test_history_length_is_bounded(client, limit, status):  # noqa: F811
-    c, _ = client
-    assert c.get("/scans", params={"limit": limit}).status_code == status
-
-
 @pytest.mark.parametrize("change", [
     {"vote": "meh"}, {"finding_key": ""}, {"finding_key": "k" * 501},
     {"review_id": -1}, {"review_id": 2 ** 63}])

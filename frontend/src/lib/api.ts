@@ -1,3 +1,4 @@
+import { myScanIds, rememberScan } from "./my-scans";
 import type { WireReport, WireFile, WireFileCode, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
@@ -99,6 +100,7 @@ export async function startScan(repoUrl: string, commit?: string): Promise<strin
     throw new Error("Backend did not return a scan_id. Check your /scan endpoint response shape.");
   }
 
+  rememberScan(data.scan_id);
   return data.scan_id;
 }
 
@@ -276,11 +278,10 @@ export async function getFileCode(scanId: string, path: string, signal?: AbortSi
   return response.json();
 }
 
-// List past completed scans (persisted history — survives a page reload).
-// Returns the raw backend rows: { id, repo, timestamp, health_score,
-// files_analyzed, issues_found }. Callers map these to ScanHistoryItem.
-export async function listScans(): Promise<WireScanRow[]> {
-  const response = await fetch(`${API_BASE}/scans`, { headers: apiHeaders() });
+// The scans this browser started, newest first, in every state.
+export async function listScans(ids = myScanIds()): Promise<WireScanRow[]> {
+  if (ids.length === 0) return [];
+  const response = await fetch(`${API_BASE}/scans?ids=${ids.join(",")}`, { headers: apiHeaders() });
 
   if (!response.ok) {
     throw new Error(`Failed to list scans: ${await extractErrorMessage(response)}`);

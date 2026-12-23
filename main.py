@@ -6,6 +6,7 @@
 
 import sys
 import os
+import re
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -537,6 +538,9 @@ def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
 # the same dict shape GET /scan/{id} returns, so the client handles both paths
 # identically.
 
+_SCAN_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_MAX_HISTORY = 100
+
 _SSE_POLL_INTERVAL = 0.5       # seconds between server-side store reads
 _SSE_HEARTBEAT_EVERY = 15.0    # seconds; comment ping keeps intermediaries open
 _SSE_MAX_DURATION = 15 * 60    # hard cap so a hung scan can't hold a socket open
@@ -623,8 +627,13 @@ async def scan_status_stream(scan_id: str, request: Request):
 # frontend history survives a page reload instead of living only in memory.
 
 @app.get("/scans")
-def scan_history(limit: int = Query(50, ge=1, le=100)):
-    return {"scans": list_scans(limit)}
+def scan_history(ids: str = Query("", max_length=_MAX_HISTORY * 37)):
+    """The scans whose ids the caller holds, comma-separated."""
+    wanted = [part for part in ids.split(",") if part]
+    if len(wanted) > _MAX_HISTORY or not all(_SCAN_ID.fullmatch(part) for part in wanted):
+        raise HTTPException(
+            status_code=422, detail=f"ids must be at most {_MAX_HISTORY} scan ids.")
+    return {"scans": list_scans(wanted)}
 
 
 # ----------------------------------------------------------

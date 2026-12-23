@@ -37,7 +37,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     try {
       const rows = await listScans();
       setScanHistory(
-        rows.map((r): ScanHistoryItem => ({
+        rows.filter((r) => r.status === "complete").map((r): ScanHistoryItem => ({
           id: r.id,
           repoName: (r.repo || "").split("/").filter(Boolean).pop() || "repository",
           repoUrl: r.repo || "",

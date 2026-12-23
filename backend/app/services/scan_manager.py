@@ -55,6 +55,10 @@ def _locked(fn):
 DEFAULT_MAX_SCANS_PER_REPO = 10
 DEFAULT_MAX_STORED_SCANS = 200
 
+# A scan over those limits loses its report and keeps its row, about 500 bytes,
+# so that its link still works. This many rows are kept.
+MAX_SCAN_ROWS = 10_000
+
 # Kept out of the report and served one file at a time by GET /scan/{id}/file.
 # They were 95% of a report's size: 3.8 MB of click's 4.0 MB.
 FILE_CODE_FIELDS = ("original_code", "improved_code", "patch", "refactor_changes")
@@ -151,7 +155,7 @@ def _get_connection() -> sqlite3.Connection:
         # Migrations: add what an older database lacks. A duplicate-column
         # error means it is there already. Additive and idempotent.
         for column in ("created_at TEXT", "summary TEXT", "depth TEXT",
-                       "commit_sha TEXT", "updated_at REAL"):
+                       "commit_sha TEXT", "updated_at REAL", "scanned_sha TEXT"):
             with contextlib.suppress(sqlite3.OperationalError):
                 _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
 
@@ -252,7 +256,7 @@ def create_scan(repo_url: str, depth: str = "senior", commit: Optional[str] = No
     """Record a waiting scan and return its scan_id.
 
     `commit` is the one asked for, or None for the default branch. The commit
-    that was scanned is in the report.
+    that was scanned is stored in scanned_sha when the scan finishes.
     """
 
     scan_id = str(uuid.uuid4())
@@ -393,10 +397,12 @@ def complete_scan(scan_id: str, result):
             stage        = ?,
             stage_detail = ?,
             result       = ?,
-            summary      = ?
+            summary      = ?,
+            scanned_sha  = ?
         WHERE scan_id = ?
         """,
-        (status, status, stage_detail, result_json, summary_json, scan_id)
+        (status, status, stage_detail, result_json, summary_json,
+         result.get("commit_sha") if isinstance(result, dict) else None, scan_id)
     )
     db.executemany(
         "INSERT OR REPLACE INTO scan_files (scan_id, file_path, code) VALUES (?, ?, ?)",
@@ -418,13 +424,17 @@ def _limit(name: str, default: int) -> int:
 
 
 def _prune(db: sqlite3.Connection) -> None:
-    """Delete finished scans over the limits, and client addresses over a day old."""
+    """Apply the limits on stored scans, and drop client addresses over a day old.
+
+    A scan over the limits loses its report and its code and stays 'complete',
+    so its link still says what it was. A failed one has nothing to say and goes.
+    """
     db.execute("DELETE FROM scan_requests WHERE requested_at <= ?",
                (time.time() - _DAY_SECONDS,))
-    expired = [row["scan_id"] for row in db.execute(
+    over = db.execute(
         """
-        SELECT scan_id FROM (
-            SELECT scan_id,
+        SELECT scan_id, status FROM (
+            SELECT scan_id, status, result,
                    ROW_NUMBER() OVER (
                        PARTITION BY repo ORDER BY created_at DESC, rowid DESC) AS in_repo,
                    ROW_NUMBER() OVER (
@@ -432,14 +442,25 @@ def _prune(db: sqlite3.Connection) -> None:
             FROM scan_states
             WHERE status IN ('complete', 'error')
         )
-        WHERE in_repo > ? OR overall > ?
+        WHERE (in_repo > ? OR overall > ?) AND (result IS NOT NULL OR status = 'error')
         """,
         (_limit("MAX_SCANS_PER_REPO", DEFAULT_MAX_SCANS_PER_REPO),
          _limit("MAX_STORED_SCANS", DEFAULT_MAX_STORED_SCANS)),
-    )]
-    for scan_id in expired:
+    ).fetchall()
+    for scan_id, status in over:
         db.execute("DELETE FROM scan_files WHERE scan_id = ?", (scan_id,))
-        db.execute("DELETE FROM scan_states WHERE scan_id = ?", (scan_id,))
+        if status == "error":
+            db.execute("DELETE FROM scan_states WHERE scan_id = ?", (scan_id,))
+            continue
+        _backfill(db, scan_id)
+        db.execute("UPDATE scan_states SET result = NULL WHERE scan_id = ?", (scan_id,))
+
+    db.execute(
+        """
+        DELETE FROM scan_states WHERE status = 'complete' AND result IS NULL
+          AND scan_id NOT IN (SELECT scan_id FROM scan_states
+                              ORDER BY created_at DESC, rowid DESC LIMIT ?)
+        """, (MAX_SCAN_ROWS,))
 
 
 @_locked
@@ -483,7 +504,13 @@ def get_scan(scan_id: str) -> Optional[Dict]:
         "total_files":     row["total_files"],
         "repo":            row["repo"],
         "result":          result,
+        "created_at":      row["created_at"],
+        "commit_sha":      row["scanned_sha"],
+        # The retention limits took the report. The page offers a new scan.
+        "expired":         row["status"] == "complete" and result is None,
     }
+    if out["expired"]:
+        out["summary"] = json.loads(row["summary"]) if row["summary"] else {}
 
     if row["status"] == "queued":
         # 1 is next. rowid breaks a tie between two equal timestamps.
@@ -507,59 +534,62 @@ def get_scan(scan_id: str) -> Optional[Dict]:
 
 
 @_locked
-def list_scans(limit: int = 50) -> List[Dict]:
-    """Return recent COMPLETED scans as compact history rows (Fix K).
+def list_scans(scan_ids: List[str]) -> List[Dict]:
+    """History rows for the given scans, newest first. Unknown ids are left out.
 
-    Powers the frontend Scan History page so history survives a page reload
-    instead of living only in browser memory. Only status='complete' scans are
-    listed — they carry a full result payload to summarise; in-flight and
-    errored scans are omitted. health_score/files_analyzed come from the report's
-    repository_summary and issues_found is summed across file_reports;
-    a malformed or legacy row degrades to zeros rather than failing the list.
-    Ordered newest-first by created_at (NULLs from pre-migration rows sort last).
+    There is no list of all scans. A scan id cannot be guessed, so holding one
+    is the permission to see it, and the browser that started a scan keeps it.
 
     The numbers are stored when the scan finishes. Reading them out of each
     report parsed every stored report on every page load.
     """
     db = _get_connection()
-
-    rows = db.execute(
-        """
-        SELECT scan_id, repo, created_at, summary
+    query = f"""
+        SELECT scan_id, repo, created_at, status, summary, scanned_sha,
+               result IS NULL AS no_report
         FROM scan_states
-        WHERE status = 'complete'
-        ORDER BY created_at DESC
-        LIMIT ?
-        """,
-        (limit,),
-    ).fetchall()
+        WHERE scan_id IN ({",".join("?" for _ in scan_ids)})
+        ORDER BY created_at DESC, rowid DESC
+        """
+    rows = db.execute(query, scan_ids).fetchall()
+    unfilled = [row["scan_id"] for row in rows
+                if row["status"] == "complete" and not row["summary"]]
+    if unfilled:
+        for scan_id in unfilled:
+            _backfill(db, scan_id)
+        db.commit()
+        rows = db.execute(query, scan_ids).fetchall()
 
-    history: List[Dict] = []
-    for row in rows:
-        summary = (json.loads(row["summary"]) if row["summary"]
-                   else _backfill_summary(db, row["scan_id"]))
-        history.append({
-            "id": row["scan_id"],
-            "repo": row["repo"],
-            "timestamp": row["created_at"],
-            **summary,
-        })
-
-    return history
+    return [{
+        "id": row["scan_id"],
+        "repo": row["repo"],
+        "timestamp": row["created_at"],
+        "status": row["status"],
+        "commit_sha": row["scanned_sha"],
+        "expired": row["status"] == "complete" and bool(row["no_report"]),
+        **(json.loads(row["summary"]) if row["summary"] else _summarise(None)),
+    } for row in rows]
 
 
-def _backfill_summary(db: sqlite3.Connection, scan_id: str) -> Dict:
-    """Summarise a scan stored before the summary column existed, once."""
-    row = db.execute("SELECT result FROM scan_states WHERE scan_id = ?",
-                     (scan_id,)).fetchone()
+def _backfill(db: sqlite3.Connection, scan_id: str) -> None:
+    """Fill the columns of a scan stored before they existed, from its report."""
+    row = db.execute(
+        "SELECT result, summary, scanned_sha FROM scan_states WHERE scan_id = ?",
+        (scan_id,)).fetchone()
+    if row["summary"] and row["scanned_sha"]:
+        return
     try:
-        summary = _summarise(json.loads(row["result"]) if row["result"] else {})
+        result = json.loads(row["result"]) if row["result"] else {}
+        summary = _summarise(result)
     except (json.JSONDecodeError, TypeError, AttributeError):
-        summary = _summarise({})
-    db.execute("UPDATE scan_states SET summary = ? WHERE scan_id = ?",
-               (json.dumps(summary), scan_id))
-    db.commit()
-    return summary
+        result, summary = {}, _summarise(None)
+    commit = result.get("commit_sha") if isinstance(result, dict) else None
+    db.execute(
+        """
+        UPDATE scan_states SET summary = COALESCE(summary, ?),
+                               scanned_sha = COALESCE(scanned_sha, ?)
+        WHERE scan_id = ?
+        """, (json.dumps(summary), commit, scan_id))
 
 
 # ----------------------------------------------------------

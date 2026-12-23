@@ -55,7 +55,7 @@ describe("requests carry the resolved key", () => {
   it("sends the runtime key as X-API-Key", async () => {
     const fetchMock = stubFetch();
     window.__ACRA_CONFIG__ = { apiKey: "runtime-key" };
-    await listScans();
+    await listScans(["scan-1"]);
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers["X-API-Key"]).toBe("runtime-key");
   });
@@ -63,7 +63,7 @@ describe("requests carry the resolved key", () => {
   it("sends no X-API-Key header when there is no key", async () => {
     const fetchMock = stubFetch();
     vi.stubEnv("VITE_API_KEY", "");
-    await listScans();
+    await listScans(["scan-1"]);
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers).not.toHaveProperty("X-API-Key");
   });

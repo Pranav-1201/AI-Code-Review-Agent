@@ -71,22 +71,22 @@ def test_a_file_needs_the_api_key_like_every_other_route(monkeypatch):
 
 def test_history_does_not_read_the_reports(monkeypatch):
     _fresh_db(monkeypatch)
-    _complete("https://github.com/acme/a", 73, 12, [3, 4])
+    scan_id = _complete("https://github.com/acme/a", 73, 12, [3, 4])
     db = sm._get_connection()
     db.execute("UPDATE scan_states SET result = 'not json'")
-    assert sm.list_scans()[0]["issues_found"] == 7
+    assert sm.list_scans([scan_id])[0]["issues_found"] == 7
 
 
 def test_history_of_an_older_database_is_filled_in_once(monkeypatch):
     _fresh_db(monkeypatch)
-    _complete("https://github.com/acme/a", 73, 12, [3, 4])
+    scan_id = _complete("https://github.com/acme/a", 73, 12, [3, 4])
     db = sm._get_connection()
     db.execute("UPDATE scan_states SET summary = NULL")
-    assert sm.list_scans()[0]["issues_found"] == 7
+    assert sm.list_scans([scan_id])[0]["issues_found"] == 7
     assert db.execute("SELECT summary FROM scan_states").fetchone()[0]
 
 
-def test_only_the_newest_scans_are_kept(monkeypatch):
+def test_only_the_newest_reports_are_kept(monkeypatch):
     _fresh_db(monkeypatch)
     monkeypatch.setenv("MAX_SCANS_PER_REPO", "2")
     monkeypatch.setenv("MAX_STORED_SCANS", "3")
@@ -97,10 +97,13 @@ def test_only_the_newest_scans_are_kept(monkeypatch):
         sm.complete_scan(scan_id, _result())
         return scan_id
 
+    def has_report(scan_id):
+        return sm.get_scan(scan_id)["result"] is not None
+
     a = [finish("a") for _ in range(3)]
-    assert [sm.get_scan(i) is not None for i in a] == [False, True, True]
+    assert [has_report(i) for i in a] == [False, True, True]
     b = [finish("b") for _ in range(2)]
-    assert [sm.get_scan(i) is not None for i in a + b] == [False, False, True, True, True]
+    assert [has_report(i) for i in a + b] == [False, False, True, True, True]
     assert sm.get_scan(running) is not None, "a scan still running was deleted"
 
     files = {r[0] for r in sm._get_connection().execute("SELECT scan_id FROM scan_files")}
@@ -132,7 +135,7 @@ def test_the_store_survives_many_threads(monkeypatch):
                 sm.update_scan(scan_id, "analyzing", i)
                 assert sm.get_scan(scan_id)["progress"] == i
                 sm.complete_scan(scan_id, _result())
-                sm.list_scans()
+                sm.list_scans([scan_id])
         except Exception as exc:  # noqa: BLE001 - reported below
             errors.append(repr(exc))
 

@@ -202,5 +202,10 @@ export interface WireScanRow {
   health_score?: number;
   files_analyzed?: number;
   issues_found?: number;
+  status?: string;
+  /** The commit that was scanned. */
+  commit_sha?: string | null;
+  /** The report was deleted by the retention limits. */
+  expired?: boolean;
 }
 
