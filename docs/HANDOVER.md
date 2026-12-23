@@ -4,23 +4,53 @@
 short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
-**Last updated:** 2026-09-11 · **Updated by:** Claude Opus 5 session
-`655d7eab` · **Branch at handover:** `main`, clean and level with
-`origin/main`.
+**Last updated:** 2026-12-23 · **Updated by:** Claude Opus 5.6 session
+`8e63d526` · **Branch at handover:** `phase-1/ci-hygiene`, pushed and
+not merged. Pull request 4.
+
+**2026-12-23 — Phase 1 (CI and hygiene) is built; CI is still to confirm it.**
+Pranav works on this project alone from now on. Decision D38 has the reasons.
+
+- Lint is clean (it was 40 errors, 11 warnings) and CI fails on any warning.
+- `audit.yml` runs `pip-audit` and `npm audit` on push and every Monday. Both
+  report zero. Getting there took Vite 6, Vitest 4, React Router 7, jsdom 28.
+- Coverage is printed in CI for both suites and gates nothing. First figures:
+  backend 80%, frontend 39% of lines counting every source file.
+- `LICENSE` (MIT) and `SECURITY.md` exist. Leftover root files are gone.
+- Databases and settings live in `DATA_DIR`, caches in the user's cache
+  directory, and the container runs as uid 10001. **On Windows the default is
+  `%LOCALAPPDATA%\repograde`, so a local run starts with an empty history.**
+  The old `scan_states.db` and `backend/database/reviews.db` were left where
+  they were. Copy both there to keep them.
+
+Measured that session: pytest **547 passed / 7 skipped**, vitest **182 passed /
+21 files**, `npm run lint` 0 problems, `tsc -b` exit 0, benchmark gate passes,
+build clean, Playwright **26 passed** (one needed a retry: a page timed out
+opening while memory was short, and that spec then passed twice with retries
+off).
+
+**CI found two things.** `ubuntu-latest` had moved to 26.04, which this
+Playwright does not support; `main` had been red for the same reason since
+2026-11-14. The runners are now pinned to 24.04. Separately, deploy runs failed
+at random to bind port 443, because some runners have GitHub's own
+`outbound-proxy` on 127.0.0.2:443. CI now publishes HTTPS on 8443 through
+`HTTPS_HOST_PORT`; production still uses 443.
+
+**Next:** merge pull request 4 once it is green, then Phase 2.
 
 **2026-11-14 — a product audit and a new 8-phase plan exist (Claude Fable 5.2
 session `9a0b5231`). No code changed.** The public version is
 `docs/ROADMAP_2026-11.docx`: direction, phases, design and hosting. The full
 plan, with the stable item IDs and the weaknesses someone could abuse, is a
 Word file kept outside this public repository:
-`C:\Users\Dell\Desktop\ETPROJECT Plan\ETPROJECT_Elite_Plan_2026-11-14.docx`.
+`D:\Projects and Research papers\ET in AI Project - Explainable AI Code Review Agent using LLMs\ETPROJECT Plan\`.
 It supersedes "finish Phase M" as the next step: several items in it must
 land before any public deploy. Read it before starting work, then come back
 here for the traps in section 4. Pranav's decisions are recorded as D37: the
 product becomes **Repograde**, phases run **1, 2, 3, 5, 6, 4, 7, 8**, the
 licence is MIT, and the host is the Oracle A1 machine with a fresh install.
-Nothing has been built; Phase 1 (CI and hygiene) is next. Baseline measured
-that session: pytest
+Baseline measured
+that session, before Phase 1: pytest
 **536 passed / 7 skipped**, vitest **182 passed / 21 files**, `tsc -b` exit 0
 over 122 first-party files, build clean, and **`npm run lint` fails with 40
 errors** (lint is not in CI). Nothing below this paragraph was re-verified
@@ -516,9 +546,9 @@ not fail-closed, which would make a broker hiccup a total outage.
 
 ### What is NOT verified, and cannot be here
 
-This machine has **no Docker, no `redis-server`, no Memurai, and WSL has no
-installed distribution**, so the Redis path cannot run locally at all — all 7
-of those tests skip. The only evidence is the CI step, which is why that step
+When this was written the machine had **no Docker, no `redis-server` and no
+Memurai**, so all 7 of those tests skip locally. (Docker is installed since
+December 2026, so a Redis container could now run them. Nobody has tried.) The only evidence is the CI step, which is why that step
 greps for a nonzero passed count rather than trusting the exit code: an
 all-skipped pytest run exits 0, so a green job alone could not distinguish
 "the limiter works" from "nothing ran". If you change that env block, the
@@ -733,9 +763,12 @@ while every security finding on flask was wrong.
   from a `start.bat`-launched backend: connect in 0.02s, no response in 60s.
   Probing with curl is right to call that not-ready; the old wait loop then held
   the browser ~3 minutes. Now bounded to 12 iterations (39s measured).
-- **No Docker on this machine.** The GitHub runner has it and `ci.yml` has a
-  `deploy-stack` job that boots the compose stack. Container claims get verified
-  in CI, never locally.
+- **Docker works here, but memory is short.** Use it for one small container.
+  Claims about the whole stack come from the `deploy-stack` job in `ci.yml`.
+- **Do not run the backend suite with a newer pytest than the lock pins.**
+  pytest 9.2 breaks the teardown of a `monkeypatch` on Celery settings in
+  `test_celery.py`, and three unrelated tests then fail. Seen when a scratch
+  install of `pytest-cov` brought its own pytest along.
 - **The Bash tool's working directory persists between calls.** A `cd frontend`
   silently breaks a later repo-root command. Use absolute paths.
 - **Zero-byte junk files keep appearing in the repo root.** Unquoted `(` or `)`
@@ -745,8 +778,8 @@ while every security finding on flask was wrong.
   **Run `git status --short` after every commit** and delete what appears. This
   is survivable only because explicit-path staging is mandatory here; `git add
   -A` would have committed all four.
-- **Run `npx vite` from `frontend/`, never the repo root** — the root resolves a
-  different Vite major than the pinned 5.4.21.
+- **Run `npx vite` from `frontend/`, never the repo root.** The root has no
+  package of its own any more, so `npx` would download some other version.
 - **`tsc --noEmit` typechecks NOTHING here and exits 0.** `frontend/tsconfig.json`
   is solution-style — `"files": []` plus `references` — so the command compiles
   an empty program and reports success. Use **`npm run typecheck`** (`tsc -b`),

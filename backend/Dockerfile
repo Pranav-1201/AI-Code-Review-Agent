@@ -42,8 +42,17 @@ RUN pip install --no-cache-dir -r requirements.lock
 # Application code.
 COPY . .
 
-# The scan store (progress + result) lives on a volume shared by api + worker.
-ENV SCAN_DB_PATH=/data/scan_states.db
+# Databases and settings live on a volume shared by api + worker.
+ENV DATA_DIR=/data
+
+# Not root. The source under /app stays root-owned, so a process that is talked
+# into writing a file cannot change the code it runs. /data is created and
+# handed over BEFORE the volume is ever mounted, because a new named volume
+# copies the ownership of the directory it covers. A volume created by an older
+# image is still root-owned: see DEPLOYMENT.md, "Upgrading a root-owned volume".
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin app \
+ && mkdir -p /data && chown app:app /data
+USER app
 EXPOSE 8000
 
 # Default = API. The worker service overrides `command` in docker-compose.yml.

@@ -24,10 +24,10 @@ import json
 import hashlib
 from typing import Optional, Set, List, Dict
 
-# Sibling of the per-file CacheManager store, under backend/app/.cache/.
-CACHE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)), ".cache", "incremental"
-)
+from backend.app.paths import cache_dir
+
+# Inside the per-file CacheManager store's directory.
+CACHE_DIR = str(cache_dir() / "incremental")
 
 
 def _repo(repo_path: str):

@@ -1,18 +1,19 @@
 import { ScanReport, FileAnalysis, FileIssue, SecurityVulnerability, Dependency, Severity, Vulnerability, RefactorChange } from "./types";
+import type { WireDependency, WireFile, WireReport } from "./wire-types";
 
 /**
  * Maps the backend API response to our frontend ScanReport type.
  */
-export function mapApiResponse(data: any, repoUrl: string): ScanReport {
+export function mapApiResponse(data: WireReport, repoUrl: string): ScanReport {
   const repoName = repoUrl.split("/").pop() || "repository";
 
   const summary = data.repository_summary || data.summary || {};
-  const fileReports: any[] =
+  const fileReports: WireFile[] =
     (Array.isArray(data.file_reports) && data.file_reports.length > 0
       ? data.file_reports
       : data.reports) || data.files || [];
 
-  const mappedFiles: FileAnalysis[] = fileReports.map((f: any) => mapFile(f));
+  const mappedFiles: FileAnalysis[] = fileReports.map((f) => mapFile(f));
 
   // Production files only (for frontend fallback calculations)
   const prodFiles = mappedFiles.filter((f) => f.fileType === "production");
@@ -88,7 +89,7 @@ export function mapApiResponse(data: any, repoUrl: string): ScanReport {
       };
     });
 
-  const dependencies: Dependency[] = (data.dependencies || []).map((d: any) => ({
+  const dependencies: Dependency[] = (data.dependencies || []).map((d: WireDependency) => ({
     name: d.name || d.package || "unknown",
     version: d.version || d.current_version || "unknown",
     latestVersion: d.latest_version || d.latestVersion || d.version || "unknown",
@@ -165,9 +166,9 @@ function mapCategory(type: string): "security" | "performance" | "style" | "logi
 }
 
 
-function mapFile(f: any): FileAnalysis {
+function mapFile(f: WireFile): FileAnalysis {
 
-  const issues: FileIssue[] = (f.issues || []).map((i: any) => {
+  const issues: FileIssue[] = (f.issues || []).map((i) => {
     const message = i.message || i.description || String(i);
     if (message.toLowerCase().includes("no obvious structural issues")) return null;
 
@@ -186,7 +187,7 @@ function mapFile(f: any): FileAnalysis {
 
   const security: SecurityVulnerability[] = (
     f.security || f.security_risks || f.security_vulnerabilities || f.vulnerabilities || []
-  ).map((s: any) => {
+  ).map((s) => {
     if (typeof s === "string") {
       return {
         type: "Vulnerability",
@@ -248,7 +249,7 @@ function mapFile(f: any): FileAnalysis {
     patch: f.patch || f.diff || null,
     refactorChanges: normalizeRefactorChanges(f.refactor_changes),
     language: f.language || f.lang || "unknown",
-    duplicates: (f.duplicates || []).map((d: any) => ({
+    duplicates: (f.duplicates || []).map((d) => ({
       file: d.file || d.file2 || d.path || "",
       similarity: d.similarity || d.score || 0,
     })),
@@ -266,9 +267,9 @@ function mapFile(f: any): FileAnalysis {
  * those verbatim. A string reaching the renderer is thrown by React as an
  * invalid child, so normalize at the boundary rather than guarding downstream.
  */
-function normalizeVulnerabilities(raw: any): Vulnerability[] {
+function normalizeVulnerabilities(raw: unknown): Vulnerability[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((v: any) =>
+  return raw.map((v: Partial<Vulnerability> | string) =>
     typeof v === "string"
       ? { id: v, summary: "", severity: "Unknown" }
       : { id: v?.id || "", summary: v?.summary || "", severity: v?.severity || "Unknown" }
@@ -292,7 +293,7 @@ const MAX_LINE_COUNT = 10_000;
  * before J3 carry no `refactor_changes` at all and normalize to `[]`, which is
  * what the panes read as "this scan predates change tracking".
  */
-function normalizeRefactorChanges(raw: any): RefactorChange[] {
+function normalizeRefactorChanges(raw: unknown): RefactorChange[] {
   if (!Array.isArray(raw)) return [];
 
   const changes: RefactorChange[] = [];

@@ -122,15 +122,19 @@ add the real-world shape to the corpus and *then* raise the floor.
 
 ## CI
 
-CI is the authority for anything involving containers, because this machine has
-no Docker.
+CI is the authority for anything involving containers: it builds both images on
+both architectures and boots the whole stack.
 
 - `.github/workflows/ci.yml` — the suites plus a `deploy-stack` job that builds
   both images and boots the compose stack.
+- `.github/workflows/audit.yml` — `pip-audit` and `npm audit` on the shipped
+  lockfiles, on every push and every Monday.
 - `.github/workflows/release.yml` — publishes sha-tagged images to GHCR.
 
-**Never claim the compose stack works based on a local check.** It cannot be
-checked locally here. Push the branch and read the CI run.
+**Never claim the compose stack works based on a local check.** Docker runs on
+this machine since December 2026, which is useful for a single container, but
+memory is short and it covers one architecture. Push the branch and read the CI
+run.
 
 ---
 

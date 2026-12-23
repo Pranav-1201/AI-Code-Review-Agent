@@ -76,6 +76,10 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+
+# Coverage output. Reported in the CI log, never committed.
+.coverage
+frontend/coverage/
 .vite/
 *.tsbuildinfo
 

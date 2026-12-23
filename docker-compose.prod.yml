@@ -75,7 +75,9 @@ services:
       API_KEY: ${API_KEY:-}
     ports:
       - "80:80"
-      - "443:443"
+      # HTTPS_HOST_PORT exists for CI, where the runner may already use 443.
+      # Leave it unset on a real host: browsers and Caddy's redirect expect 443.
+      - "${HTTPS_HOST_PORT:-443}:443"
     volumes:
       # caddy-data holds issued certificates and MUST persist. Without it
       # Caddy re-issues on every restart and will hit Let's Encrypt rate

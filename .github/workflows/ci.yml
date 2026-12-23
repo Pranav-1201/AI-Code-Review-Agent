@@ -10,6 +10,7 @@
 # The checks mirror exactly what is run by hand before a commit:
 #   pytest                          backend suite
 #   run_benchmark.py --gate         detector precision/recall regression gate
+#   eslint --max-warnings 0         frontend lint
 #   tsc -b                          frontend typecheck
 #   vite build                      frontend production build
 #   vitest run                      frontend unit tests
@@ -44,10 +45,13 @@ concurrency:
 permissions:
   contents: read
 
+# Runners are pinned, not `ubuntu-latest`. That label moved to 26.04 between
+# two commits here, Playwright had no Chromium build for it, and `main` went red
+# with no change of ours.
 jobs:
   backend:
     name: Backend (pytest + detector gate)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:
@@ -95,7 +99,14 @@ jobs:
         # default (ENABLE_ANTHROPIC, ENABLE_CODEBERT), API_KEY is unset so the
         # auth tests exercise the open-API path, and CELERY_BROKER_URL is unset
         # so Celery runs eagerly in-process — no Redis service needed.
-        run: python -m pytest -q
+        #
+        # Coverage is reported, not gated: a threshold set at today's number
+        # would only teach people to write tests that raise the number.
+        # pytest-cov is installed here and not in requirements.txt because the
+        # production image installs that lock.
+        run: |
+          pip install pytest-cov==7.1.0
+          python -m pytest -q --cov=main --cov=backend/app --cov=backend/database --cov-report=term
 
       - name: Redis-backed rate limiter
         # A SEPARATE step, deliberately. The run above sets no env so that every
@@ -129,8 +140,8 @@ jobs:
         run: python backend/benchmark/run_benchmark.py --gate
 
   frontend:
-    name: Frontend (typecheck + build)
-    runs-on: ubuntu-latest
+    name: Frontend (lint + typecheck + build)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -151,6 +162,12 @@ jobs:
         # package.json and package-lock.json have drifted apart.
         run: npm ci
 
+      - name: Lint
+        # Warnings fail too (--max-warnings 0 lives in the npm script, so the
+        # local command and this gate cannot disagree). Lint was absent from CI
+        # until 2026-12 and had drifted to 40 errors without anyone noticing.
+        run: npm run lint
+
       - name: Typecheck
         # `tsc -b`, not `tsc --noEmit`: the root tsconfig.json is solution-style
         # ("files": [] plus project references), so a plain invocation compiles
@@ -163,14 +180,14 @@ jobs:
         run: npm run build
 
       - name: Unit tests
-        run: npm test
+        run: npm run test:coverage
 
       - name: Install Playwright browser
         # Only chromium. The suite targets one engine across three viewports,
         # so downloading firefox and webkit would cost time and prove nothing.
         #
         # No --with-deps. That flag runs apt-get update && apt-get install for
-        # Chromium's system libraries, which the ubuntu-latest runner image
+        # Chromium's system libraries, which the ubuntu-24.04 runner image
         # already ships. It bought nothing and cost everything: on 2026-08-19 it
         # hung twice in a row against the Ubuntu mirrors — once 5 minutes on a
         # single font package, once 14 minutes on `noble-security InRelease` —
@@ -207,7 +224,7 @@ jobs:
         # ubuntu-24.04-arm because the free Oracle A1 host is ARM (Phase M).
         # The arm64 stack is built AND booted here, natively, before anything
         # merges -- otherwise the VM would be the first place it ever ran.
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     env:
       # Phase M (D36): boot the way production must run -- with auth ON. This
       # job booted with API_KEY unset until now, so it never exercised the path
@@ -219,12 +236,14 @@ jobs:
       # reads it back byte-for-byte, so broken escaping fails here and not in
       # production. It is a throwaway CI value, not a secret.
       API_KEY: 'ci-key-"quote\backslash<lt>'
+      # Some GitHub runners have their own outbound-proxy on 127.0.0.2:443, so
+      # publishing 443 on every address fails there. Every check below uses
+      # port 80. Set for the whole job so each compose call agrees.
+      HTTPS_HOST_PORT: "8443"
 
-    # This job exists because the development machine has no Docker, so until
-    # now nothing in this repository had ever built the images or started the
-    # stack — the compose file was authored, reviewed, and shipped unexecuted
-    # from Phase B onward. The GitHub runner does have Docker, so the claim
-    # can simply be tested instead of deferred to whoever deploys.
+    # This job is the only automatic proof that the images build and the stack
+    # starts. Before it existed the compose file was authored, reviewed, and
+    # shipped unexecuted from Phase B onward.
 
     steps:
       - uses: actions/checkout@v4
@@ -463,6 +482,22 @@ jobs:
           fi
           echo "OK: :8000 is not published"
 
+      - name: Confirm the API and the worker do not run as root
+        # Asked of the running containers, not the Dockerfile: a compose `user:`
+        # line or a root-owned volume would undo the image without changing it.
+        run: |
+          set -euo pipefail
+          for service in api worker; do
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T "$service" sh -c '
+              set -e
+              test "$(id -u)" != "0" || { echo "FAIL: running as root" >&2; exit 1; }
+              touch /data/.write-probe && rm /data/.write-probe
+              if touch /app/.write-probe 2>/dev/null; then
+                echo "FAIL: the process can write to its own source" >&2; exit 1
+              fi
+              echo "uid $(id -u): /data is writable, /app is not"'
+          done
+
       - name: Confirm a backup snapshot is actually written
         # Not just that the service started. The store mounts read-only into
         # the backup container, and SQLite readers of a WAL database need the
@@ -489,7 +524,11 @@ jobs:
 
       - name: Dump logs on failure
         if: failure()
-        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200
+        # The listeners come first. This is how the runner's own proxy on 443 was
+        # found; compose only says "address already in use".
+        run: |
+          sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200
 
       - name: Tear down
         if: always()

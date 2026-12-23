@@ -2,6 +2,12 @@
 # especially would otherwise bloat the context by gigabytes.
 .git
 .gitignore
+
+# Local secrets. Both Dockerfiles use this directory as context and copy whole
+# folders, and Vite inlines any VITE_* it finds in frontend/.env at build time.
+**/.env
+**/.env.*
+
 venv/
 .venv/
 **/__pycache__/
@@ -24,5 +30,7 @@ backend/benchmark/corpus/fixtures/.impeccable/
 
 # Tooling / editor / agent scratch.
 .claude/
+.claude-flow/
+.superpowers/
 .pytest_cache/
 *.log

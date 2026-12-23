@@ -216,7 +216,7 @@ export default function RepositoryOverview() {
               </h3>
               {currentReport.insights.top_critical_issues.length > 0 ? (
                  <ul className="space-y-2">
-                    {currentReport.insights.top_critical_issues.slice(0,3).map((issue: any, i: number) => (
+                    {currentReport.insights.top_critical_issues.slice(0,3).map((issue, i) => (
                       <li key={i} className="text-sm bg-card p-3 rounded-lg border border-border/50 flex flex-col gap-1">
                         <span className="font-semibold text-foreground/90">{issue.message}</span>
                         <span className="text-xs text-muted-foreground truncate font-mono">Found in {issue.affected_files.length} file(s)</span>

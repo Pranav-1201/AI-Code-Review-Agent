@@ -4,13 +4,14 @@
 # ==========================================================
 
 import sqlite3
-from pathlib import Path
+
+from backend.app.paths import data_dir
 
 # ----------------------------------------------------------
 # Database Path
 # ----------------------------------------------------------
 
-DB_PATH = Path("backend/database/reviews.db")
+DB_PATH = data_dir() / "reviews.db"
 
 # Ensure database directory exists
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)

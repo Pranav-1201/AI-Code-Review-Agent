@@ -146,6 +146,18 @@ export interface DependencyGraph {
   }[];
 }
 
+/** One grouped finding. The backend sends more; the UI reads these two. */
+export interface InsightIssue {
+  message: string;
+  affected_files: string[];
+}
+
+export interface InsightFile {
+  file_path: string;
+  cyclomatic_complexity?: number;
+  score?: number;
+}
+
 export interface ScanReport {
 
   id: string;
@@ -191,8 +203,8 @@ export interface ScanReport {
   };
 
   insights?: {
-    top_critical_issues: any[];
-    most_complex_files: any[];
+    top_critical_issues: InsightIssue[];
+    most_complex_files: InsightFile[];
     most_central_file: string;
     most_reused_module: string;
   };

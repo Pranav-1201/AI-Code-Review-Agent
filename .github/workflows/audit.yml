@@ -1,0 +1,67 @@
+# ==========================================================
+# Dependency audit: known vulnerabilities in the two lockfiles that ship.
+# ==========================================================
+#
+# Separate from ci.yml on purpose. An advisory can be published against a
+# commit that has not changed, so this has to run on a schedule, and putting a
+# schedule on ci.yml would rebuild and boot the whole deploy stack every week.
+# It also keeps the two signals apart: CI red means the code broke, Audit red
+# means the world found something.
+#
+# Both jobs read lockfiles only. Nothing is installed from them.
+#
+# Policy: any finding fails. If one has no fix, or does not apply here, accept
+# it by ID below (`--ignore-vuln` for pip-audit) with the reason beside it and
+# an entry in docs/DECISIONS.md. Never lower the level to get past one.
+#
+# requirements-ml.lock is not audited. No image and no CI job installs it.
+
+name: Audit
+
+on:
+  push:
+    # Same branch families as ci.yml. A branch outside them gets no run at all.
+    branches: ["main", "phase-*/**", "prelaunch/**"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pip-audit==2.10.1
+      - name: Audit requirements.lock
+        # The lock is already the full resolved set, so --no-deps loses nothing
+        # and avoids building a throwaway environment to resolve it again.
+        run: pip-audit -r requirements.lock --no-deps --disable-pip
+
+  node:
+    name: Node (npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Audit frontend/package-lock.json
+        # Development dependencies are included. The build runs them, and what
+        # the build runs decides what ships.
+        run: npm audit --package-lock-only
+        working-directory: frontend

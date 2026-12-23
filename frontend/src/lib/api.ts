@@ -1,3 +1,7 @@
+import type { WireReport, WireFile, WireScanRow, WireScanStatus, WireSettings } from "./wire-types";
+
+type ScanResult = WireReport | WireFile[];
+
 // Backend origin. Hardcoding localhost meant a deployed build could only ever
 // talk to the developer's own machine; VITE_API_BASE is read at BUILD time
 // (Vite inlines it), so the same source ships to dev and prod.
@@ -97,7 +101,7 @@ export async function startScan(repoUrl: string): Promise<string> {
 }
 
 // Poll Scan Progress (with per-request timeout)
-export async function getScanStatus(scanId: string): Promise<any> {
+export async function getScanStatus(scanId: string): Promise<WireScanStatus> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), POLL_REQUEST_TIMEOUT_MS);
 
@@ -108,11 +112,14 @@ export async function getScanStatus(scanId: string): Promise<any> {
       headers: apiHeaders(),
       signal: controller.signal,
     });
-  } catch (err: any) {
-    if (err?.name === "AbortError") {
+  } catch (err) {
+    // Read structurally: an abort is a DOMException, which is not an Error
+    // in every runtime this code meets (jsdom among them).
+    const { name, message } = (err ?? {}) as { name?: string; message?: string };
+    if (name === "AbortError") {
       throw new Error(`Poll request timed out after ${POLL_REQUEST_TIMEOUT_MS / 1000}s`);
     }
-    throw new Error(`Network error while polling: ${err.message}`);
+    throw new Error(`Network error while polling: ${message}`);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -129,7 +136,7 @@ export async function getScanStatus(scanId: string): Promise<any> {
 // fallback and the legacy startAndPollScan wrapper.
 async function pollScanResult(
   scanId: string,
-  onProgress?: (status: any) => void,
+  onProgress?: (status: WireScanStatus) => void,
   deadline: number = Date.now() + SCAN_TIMEOUT_MS
 ) {
   while (true) {
@@ -155,7 +162,7 @@ async function pollScanResult(
 // compatibility and used as the SSE fallback path below.
 export async function startAndPollScan(
   repoPath: string,
-  onProgress?: (status: any) => void
+  onProgress?: (status: WireScanStatus) => void
 ) {
   const scanId = await startScan(repoPath);
   return pollScanResult(scanId, onProgress);
@@ -169,8 +176,8 @@ export async function startAndPollScan(
 // getScanStatus returns, so downstream handling is identical.
 function streamScanResult(
   scanId: string,
-  onProgress?: (status: any) => void
-): Promise<any> {
+  onProgress?: (status: WireScanStatus) => void
+): Promise<ScanResult> {
   const deadline = Date.now() + SCAN_TIMEOUT_MS;
 
   // No EventSource (very old runtime / SSR) → poll.
@@ -198,7 +205,7 @@ function streamScanResult(
     };
 
     es.onmessage = (evt: MessageEvent) => {
-      let status: any;
+      let status: WireScanStatus;
       try {
         status = JSON.parse(evt.data);
       } catch {
@@ -234,7 +241,7 @@ function streamScanResult(
 // Start Scan AND stream progress to completion (SSE, with polling fallback).
 export async function startAndStreamScan(
   repoPath: string,
-  onProgress?: (status: any) => void
+  onProgress?: (status: WireScanStatus) => void
 ) {
   const scanId = await startScan(repoPath);
   return streamScanResult(scanId, onProgress);
@@ -243,7 +250,7 @@ export async function startAndStreamScan(
 // List past completed scans (persisted history — survives a page reload).
 // Returns the raw backend rows: { id, repo, timestamp, health_score,
 // files_analyzed, issues_found }. Callers map these to ScanHistoryItem.
-export async function listScans(): Promise<any[]> {
+export async function listScans(): Promise<WireScanRow[]> {
   const response = await fetch(`${API_BASE}/scans`, { headers: apiHeaders() });
 
   if (!response.ok) {
@@ -258,7 +265,7 @@ export async function listScans(): Promise<any[]> {
 // Settings.tsx, which meant they were invisible to the API_BASE / API key
 // wiring and 401'd the moment auth was switched on. Routed through here so the
 // trust boundary has exactly one crossing point on the client side too.
-export async function getSettings(): Promise<any> {
+export async function getSettings(): Promise<WireSettings> {
   const response = await fetch(`${API_BASE}/settings`, { headers: apiHeaders() });
   if (!response.ok) {
     throw new Error(`Failed to fetch settings: ${await extractErrorMessage(response)}`);
@@ -266,7 +273,9 @@ export async function getSettings(): Promise<any> {
   return response.json();
 }
 
-export async function saveSettings(settings: any): Promise<any> {
+export async function saveSettings(
+  settings: WireSettings
+): Promise<{ status: string; settings: WireSettings }> {
   const response = await fetch(`${API_BASE}/settings`, {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
@@ -278,7 +287,7 @@ export async function saveSettings(settings: any): Promise<any> {
   return response.json();
 }
 
-export async function resetSettings(): Promise<any> {
+export async function resetSettings(): Promise<{ status: string; settings: WireSettings }> {
   const response = await fetch(`${API_BASE}/settings/reset`, {
     method: "POST",
     headers: apiHeaders(),

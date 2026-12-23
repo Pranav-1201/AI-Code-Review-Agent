@@ -352,7 +352,8 @@ and copy the backup directory off the host from time to time.
 |-----|-----|--------|---------|
 | `CELERY_BROKER_URL` | ✅ | ✅ | Broker. Unset ⇒ eager mode. Compose: `redis://redis:6379/0`. |
 | `CELERY_RESULT_BACKEND` | ✅ | ✅ | Optional; scan results persist in SQLite, not here. Compose: `redis://redis:6379/1`. |
-| `SCAN_DB_PATH` | ✅ | ✅ | Scan store path. **Must be the same shared volume path in both** (`/data/scan_states.db`). |
+| `DATA_DIR` | ✅ | ✅ | Directory for the databases and settings. The image sets `/data`. Unset outside a container ⇒ the per-user data directory (`%LOCALAPPDATA%\repograde`, or `~/.local/share/repograde`). Must be a real environment variable, not a line in `.env`. |
+| `SCAN_DB_PATH` | ✅ | ✅ | Overrides the scan store file alone. **Must be the same shared volume path in both** (`/data/scan_states.db`). |
 | `API_KEY` | ✅ | — | Shared secret required in `X-API-Key`. **Unset ⇒ the API is open.** Worker serves no HTTP, so it has none. The `web` container also receives it and serves it to the browser via `/config.js` (D36). |
 | `ALLOWED_ORIGINS` | ✅ | — | Comma-separated CORS origins. Default: localhost dev ports. Never `*`. |
 | `ALLOWED_GIT_HOSTS` | ✅ | — | Comma-separated cloneable hosts. Setting it **replaces** the defaults (github/gitlab/bitbucket). |
@@ -360,6 +361,19 @@ and copy the backup directory off the host from time to time.
 | `REDIS_URL` | ✅ | — | Shares the rate-limit window across API replicas. **Unset ⇒ per-replica limiting.** Point it at the broker the stack already runs, on its own database: `redis://redis:6379/2`. Worker serves no HTTP, so it needs none. |
 
 Full annotated list, including the frontend and LLM variables: **`.env.example`**.
+
+### Upgrading a root-owned volume
+
+The API and the worker run as uid 10001, not root. A new `scan-data` volume gets
+the right owner by itself. A volume created by an image from before this change
+belongs to root, and the API and worker do not start: their logs end with
+`sqlite3.OperationalError: unable to open database file`. Hand it over once, with
+the stack stopped:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm \
+  --no-deps --user root --entrypoint chown api -R app:app /data
+```
 
 ### Security posture before exposing this to the internet
 

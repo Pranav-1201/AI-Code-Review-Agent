@@ -7,10 +7,7 @@ import json
 import os
 from typing import Dict, Any
 
-SETTINGS_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..", "..", "..", "settings.json"
-)
+from backend.app.paths import data_dir
 
 DEFAULT_SETTINGS = {
     "analysis": {
@@ -63,14 +60,14 @@ DEFAULT_SETTINGS = {
 }
 
 
-def _resolve_path():
-    """Resolve absolute path for settings file."""
-    return os.path.normpath(SETTINGS_FILE)
+def settings_file() -> str:
+    """Absolute path of the settings file, resolved on every call."""
+    return str(data_dir() / "settings.json")
 
 
 def load_settings() -> Dict[str, Any]:
     """Load settings from JSON file, falling back to defaults."""
-    path = _resolve_path()
+    path = settings_file()
 
     if os.path.exists(path):
         try:
@@ -88,7 +85,7 @@ def load_settings() -> Dict[str, Any]:
 
 def save_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     """Save settings to JSON file. Returns the saved settings."""
-    path = _resolve_path()
+    path = settings_file()
 
     # Merge with defaults to ensure all keys exist
     merged = _deep_merge(DEFAULT_SETTINGS, settings)

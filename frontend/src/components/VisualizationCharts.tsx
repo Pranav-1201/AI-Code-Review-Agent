@@ -17,16 +17,17 @@ import {
   PieChart as RPieChart, Pie, Cell, Legend,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   ScatterChart, Scatter, ZAxis, CartesianGrid,
+  type TooltipProps,
 } from "recharts";
 import type { ScanReport } from "@/lib/types";
 
 // Custom tooltip matching the dark theme
-const CustomTooltip = ({ active, payload, label }: any) => {
+const CustomTooltip = ({ active, payload, label }: TooltipProps<number, string>) => {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-card border border-border/50 rounded-lg px-3 py-2 shadow-xl">
       <p className="text-xs font-mono text-muted-foreground mb-1">{label}</p>
-      {payload.map((entry: any, i: number) => (
+      {payload.map((entry, i) => (
         <p key={i} className="text-sm font-mono" style={{ color: entry.color }}>
           {entry.name}: <span className="font-bold">{entry.value}</span>
         </p>
@@ -35,8 +36,15 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   );
 };
 
-// Custom tick for angled labels - truncated to maxLen
-const AngledTick = ({ x, y, payload }: any) => {
+// Custom tick for angled labels - truncated to maxLen. Recharts clones the
+// element and injects these props, so the JSX below passes none of them.
+interface AngledTickProps {
+  x?: number;
+  y?: number;
+  payload?: { value?: string };
+}
+
+const AngledTick = ({ x, y, payload }: AngledTickProps) => {
   const label = payload?.value || "";
   const truncated = label.length > 12 ? label.substring(0, 12) + "…" : label;
   return (

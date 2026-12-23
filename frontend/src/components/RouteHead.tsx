@@ -1,7 +1,7 @@
 import { useLocation } from "react-router-dom";
 
 import { useDocumentHead } from "@/hooks/useDocumentHead";
-import { ROUTES, SITE_NAME, routeFor } from "@/lib/routes";
+import { SITE_NAME, routeFor } from "@/lib/routes";
 
 /**
  * Applies the current route's metadata to the document head.
@@ -55,6 +55,3 @@ export function RouteHead() {
 
   return null;
 }
-
-/** Exported for tests: the routes whose metadata this component can apply. */
-export const HEAD_ROUTES = ROUTES;

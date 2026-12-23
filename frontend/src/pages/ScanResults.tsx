@@ -44,6 +44,7 @@ function healthVerdict(score: number): { word: string; className: string } {
 
 export default function ScanResults() {
   const { currentReport } = useScan();
+  const [fileSort, setFileSort] = useState<FileSortMode>("score");
 
   if (!currentReport) {
     return (
@@ -53,7 +54,6 @@ export default function ScanResults() {
 
   const { summary, files } = currentReport;
   const totalIssues = files.reduce((s, f) => s + f.issues.length, 0);
-  const [fileSort, setFileSort] = useState<FileSortMode>("score");
   const verdict = healthVerdict(summary.healthScore);
 
   // Risk-weighted production files (security counts double). Top 3 lead the

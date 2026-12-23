@@ -3,7 +3,9 @@ import json
 import hashlib
 from typing import Optional, Dict, Any, List
 
-CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".cache")
+from backend.app.paths import cache_dir
+
+CACHE_DIR = str(cache_dir())
 
 
 class CacheManager:

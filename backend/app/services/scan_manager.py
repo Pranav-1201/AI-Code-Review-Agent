@@ -11,17 +11,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from backend.app.paths import data_dir
+
 
 # ----------------------------------------------------------
 # Database Configuration
 # ----------------------------------------------------------
-# DB path is configurable via SCAN_DB_PATH environment variable.
-# Defaults to scan_states.db in the current working directory.
-# Set SCAN_DB_PATH=/path/to/data/scan_states.db in production
-# to store the file on a persistent volume.
+# scan_states.db in the data directory (backend/app/paths.py) unless
+# SCAN_DB_PATH names a file. The API and the worker must resolve to the same
+# file, or every scan looks stuck.
 # ----------------------------------------------------------
 
-_DB_PATH = os.getenv("SCAN_DB_PATH", "scan_states.db")
+_DB_PATH = os.getenv("SCAN_DB_PATH") or str(data_dir() / "scan_states.db")
 _conn: Optional[sqlite3.Connection] = None
 
 # A scan is "done" only in one of these states. Everything else
@@ -48,6 +49,7 @@ def _get_connection() -> sqlite3.Connection:
     global _conn
 
     if _conn is None:
+        os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
         _conn = sqlite3.connect(_DB_PATH, check_same_thread=False)
         _conn.row_factory = sqlite3.Row
 
