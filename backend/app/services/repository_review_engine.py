@@ -186,9 +186,13 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
     #
     # The dead-code verdict is part of the key for the same reason. It depends
     # on the file's name and on every OTHER file, neither of which is content.
+    #
+    # The path and the explanation depth are part of it because the stored
+    # result contains the first and is written for the second.
     dead_code_key = json.dumps(file_data.get("dead_code") or {}, sort_keys=True)
     _cache_version = (f"{incremental.ANALYZER_VERSION}|{file_role}|"
-                      f"{file_data.get('file_type', 'production')}|{dead_code_key}")
+                      f"{file_data.get('file_type', 'production')}|{dead_code_key}|"
+                      f"{file_path}|{explanation_depth}")
     cached_result = _cache_manager.get(code, imports, version=_cache_version)
     if cached_result:
         return cached_result
