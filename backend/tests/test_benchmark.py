@@ -21,7 +21,7 @@ import run_benchmark as rb  # noqa: E402
 
 def test_all_fixtures_discovered():
     names = rb._fixture_names()
-    assert len(names) == 11, names
+    assert len(names) == 12, names
     assert all(n.startswith("f") for n in names), names
 
 

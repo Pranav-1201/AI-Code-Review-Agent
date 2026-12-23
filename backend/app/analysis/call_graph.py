@@ -288,6 +288,12 @@ _SIDE_EFFECT_ENDINGS = (
 )
 
 
+# Subscripted, these take types, so a string inside one is a quoted type.
+_GENERIC_TYPES = {"Union", "Optional", "Callable", "Type", "type", "List", "list",
+                  "Dict", "dict", "Set", "set", "FrozenSet", "frozenset", "Tuple",
+                  "tuple", "Sequence", "Mapping", "Iterable", "Iterator", "Awaitable"}
+
+
 def _string_type_names(tree: ast.AST) -> set:
     """Names used inside quoted annotations, cast() and TypeVar().
 
@@ -297,8 +303,15 @@ def _string_type_names(tree: ast.AST) -> set:
     for node in ast.walk(tree):
         if isinstance(node, (ast.arg, ast.AnnAssign)):
             holders.append(node.annotation)
+            # `Hook: TypeAlias = Callable[["Response"], Any]` quotes on the right.
+            if (isinstance(node, ast.AnnAssign)
+                    and _dotted_name(node.annotation).split(".")[-1] == "TypeAlias"):
+                holders.append(node.value)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             holders.append(node.returns)
+        elif (isinstance(node, ast.Subscript)
+              and _dotted_name(node.value).split(".")[-1] in _GENERIC_TYPES):
+            holders.append(node.slice)   # `URLTypes = Union["URL", str]`
         elif (isinstance(node, ast.Call)
               and _dotted_name(node.func).split(".")[-1] in ("cast", "TypeVar")):
             holders.extend(node.args)
@@ -336,6 +349,37 @@ def _exported_names(tree: ast.AST) -> set:
     return names
 
 
+def _compatibility_names(tree: ast.AST) -> set:
+    """Names bound by both sides of a `try`/ImportError or an `if`/`else`.
+
+    `try: from functools import x / except ImportError: class x` chooses an
+    implementation for other modules to import, so no use inside the file is
+    expected. A name bound on one side only is an ordinary import.
+    """
+    def bound(statements):
+        names = set()
+        for statement in statements:
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                names |= {(a.asname or a.name.split(".")[0]) for a in statement.names}
+            elif isinstance(statement, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.add(statement.name)
+            elif isinstance(statement, ast.Assign):
+                names |= {t.id for t in statement.targets if isinstance(t, ast.Name)}
+        return names
+
+    chosen: set = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If):
+            chosen |= bound(node.body) & bound(node.orelse)
+        if not isinstance(node, ast.Try):
+            continue
+        for handler in node.handlers:
+            caught = {getattr(n, "id", None) for n in ast.walk(handler.type)} if handler.type else set()
+            if caught & {"ImportError", "ModuleNotFoundError"}:
+                chosen |= bound(node.body) & bound(handler.body)
+    return chosen
+
+
 def detect_unused_imports(
     tree: ast.AST,
     edges: List[ImportEdge],
@@ -350,6 +394,7 @@ def detect_unused_imports(
       - known side-effect modules (logging, warnings, ...)
       - anything from __future__, which is a compiler directive
       - `import x as x` and names listed in __all__, both explicit re-exports
+      - a name that an `except ImportError` or `else` branch also provides
 
     Alias-aware (Fix F): `import numpy as np` is "used" iff `np` appears,
     not `numpy`. `import a.b` binds `a`, so that is the name looked for.
@@ -357,12 +402,13 @@ def detect_unused_imports(
     if _is_init_file(file_path):
         return []
 
-    used: set = _string_type_names(tree) | _exported_names(tree)
+    used: set = (_string_type_names(tree) | _exported_names(tree)
+                 | _compatibility_names(tree))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-            used.add(node.id)
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Store):
+            used.add(node.id)   # `del name` counts: it needs the name to exist
         elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             used.add(node.value.id)
 
@@ -561,8 +607,15 @@ def _import_time_nodes(tree: ast.AST):
             stack.append(child)
 
 
+def _import_aliases(tree: ast.AST) -> Dict[str, str]:
+    """`from m import f as g` gives {"g": "f"}: using g keeps f alive."""
+    return {alias.asname: alias.name
+            for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+            for alias in node.names if alias.asname}
+
+
 def _record_reference(node: ast.AST, call_targets: "_Set[int]",
-                      name_references: "_Set[str]") -> None:
+                      name_references: "_Set[str]", aliases: Dict[str, str]) -> None:
     """Note a def name used as a value, which keeps that def alive.
 
     Covers callbacks and decorators (`fn`) and also `obj.fn`: a property is
@@ -574,6 +627,8 @@ def _record_reference(node: ast.AST, call_targets: "_Set[int]",
         call_targets.add(id(node.func))
     elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
         name_references.add(node.id)
+        if node.id in aliases:
+            name_references.add(aliases[node.id])
     elif (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load)
           and id(node) not in call_targets):
         name_references.add(node.attr)
@@ -596,6 +651,7 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
     name_index: Dict[str, _Set[str]] = defaultdict(set)
     # (tree, module) for the import-time pass
     module_trees: List[tuple] = []
+    aliases_by_module: Dict[str, Dict[str, str]] = {}
     # class simple name -> base simple names, for every class in the sources
     bases_by_name: Dict[str, _Set[str]] = defaultdict(set)
 
@@ -646,6 +702,7 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
 
         visit(tree, None, False)
         module_trees.append((tree, module))
+        aliases_by_module[module] = _import_aliases(tree)
 
     # -------- Pass 1c: overrides of an external base --------
     #
@@ -686,7 +743,7 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
         edges.setdefault(synthetic, set())
         call_targets: _Set[int] = set()
         for n in _import_time_nodes(tree):
-            _record_reference(n, call_targets, name_references)
+            _record_reference(n, call_targets, name_references, aliases_by_module[module])
             if not isinstance(n, ast.Call):
                 continue
             fn = n.func
@@ -703,7 +760,7 @@ def build_interprocedural_graph(sources: Dict[str, str]) -> CallGraph:
         class_qual = f"{module}::{class_ctx}" if class_ctx else None
         call_targets = set()
         for n in ast.walk(body):
-            _record_reference(n, call_targets, name_references)
+            _record_reference(n, call_targets, name_references, aliases_by_module[module])
             if not isinstance(n, ast.Call):
                 continue
             fn = n.func

@@ -149,9 +149,64 @@ def test_subprocess_severity_follows_whether_a_shell_is_involved(call, severity)
     assert _severity(call) == [severity]
 
 
-def test_untrusted_input_without_a_shell_is_still_critical():
+def test_a_shell_decided_by_a_variable_is_reported_for_a_fixed_program():
+    assert _severity("subprocess.run(['git', cmd], shell=args)") == ["Low"]
+    assert _severity("subprocess.run(['git', cmd])") == []
+
+
+@pytest.mark.parametrize("code", [
+    "from hashlib import md5\ndef f(x):\n    return md5(x)\n",
+    "from hashlib import sha1 as h\ndef f(x):\n    return h(x)\n",
+    "import hashlib\ndef f(x):\n    return hashlib.md5(x)\n",
+])
+def test_weak_hash_is_found_however_it_is_imported(code):
+    found = detect_security_issues(code, file_path="app.py")
+    assert [i["type"] for i in found] == ["Weak Cryptography"]
+
+
+def _types(code):
+    return [i["type"] for i in detect_security_issues(code, file_path="app.py")]
+
+
+def test_a_hash_declared_not_for_security_is_not_reported():
+    code = "import hashlib\ndef f(x):\n    return hashlib.md5(x, usedforsecurity=%s)\n"
+    assert _types(code % "False") == []
+    assert _types(code % "True") == ["Weak Cryptography"]
+
+
+@pytest.mark.parametrize("name, reported", [
+    ("sign_request", False), ("hmac_of", False),
+    # "sign" inside "signal", "mac" inside "machine".
+    ("authorize_signal", True), ("machine_id", True),
+])
+def test_signing_is_recognised_by_word_not_by_substring(name, reported):
+    code = f"import hashlib\ndef {name}(x):\n    return hashlib.sha1(x)\n"
+    assert _types(code) == (["Weak Cryptography"] if reported else [])
+
+
+@pytest.mark.parametrize("code", [
+    "import pickle\npickle.loads(b)\n",
+    "from pickle import loads\nloads(b)\n",
+    "from pickle import load as read\nread(b)\n",
+])
+def test_unpickling_is_found_however_it_is_imported(code):
+    assert _types(code) == ["Unsafe Deserialization"]
+    assert _types("from json import loads\nloads(b)\n") == []
+
+
+def test_yaml_load_means_pyyaml():
+    assert _types("from ruamel.yaml import YAML\nyaml = YAML()\nyaml.load(open('f'))\n") == []
+    assert _types("import yaml\nyaml.load(open('f'))\n") == ["Unsafe Deserialization"]
+
+
+@pytest.mark.parametrize("call", [
+    "subprocess.run(request.args['c'])",
+    "subprocess.run(args=request.args['c'])",
+    "subprocess.check_output(request.args['c'])",
+])
+def test_untrusted_input_without_a_shell_is_still_critical(call):
     code = ("import subprocess\nfrom flask import request\n"
-            "def view():\n    subprocess.run(request.args['c'])\n")
+            f"def view():\n    {call}\n")
     found = detect_security_issues(code, file_path="app.py")
     assert [i["severity"] for i in found if i["type"] == "Command Injection"] == ["Critical"]
 

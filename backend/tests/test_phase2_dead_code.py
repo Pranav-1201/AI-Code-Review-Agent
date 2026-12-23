@@ -88,3 +88,42 @@ def test_dead_function_wording_claims_only_what_was_checked(tmp_path):
         str(root), analyze_repository(str(root)))
     messages = [i["message"] for i in report["issues"] if i["type"] == "dead_function"]
     assert messages == ["Function `orphan` is not referenced inside this repository"]
+
+
+# ---------------------------------------------------------- found by the accuracy
+# harness on repositories the detectors were not tuned on
+
+def test_a_function_imported_under_another_name_is_alive():
+    dead = DeadCodeDetector().detect_repository_dead_functions({
+        "pkg/i18n.py": "def _gettext(m):\n    return m\ndef _unused(m):\n    return m\n",
+        "pkg/size.py": "from .i18n import _gettext as _\ndef show():\n    return _('x')\n",
+    }, public_api=True)
+    assert [d["name"] if isinstance(d, dict) else d for v in dead.values() for d in v] == ["_unused"]
+
+
+SHIM = """
+try:
+    from functools import cached_property
+    import json
+except ImportError:
+    class cached_property:
+        pass
+"""
+
+
+@pytest.mark.parametrize("code", [
+    # `del` needs the name to exist, so the import cannot be removed.
+    "try:\n    from ssl import SSLContext\n    del SSLContext\n    OK = True\nexcept ImportError:\n    OK = False\n",
+    "from typing import Any, Callable, TypeAlias\nfrom m import Response\n"
+    "Hook: TypeAlias = Callable[['Response'], Any]\n",
+    "from typing import Union\nfrom m import URL\nURLTypes = Union['URL', str]\n",
+    "import sys\nif sys.version_info >= (3, 11):\n    import tomllib\nelse:\n    import tomli as tomllib\n",
+])
+def test_other_uses_seen_in_real_code(code):
+    assert DeadCodeDetector().analyze(code, file_path="m.py")["unused_imports"] == []
+
+
+def test_a_compatibility_import_is_not_unused():
+    unused = DeadCodeDetector().analyze(SHIM, file_path="compat.py")["unused_imports"]
+    assert [str(u).split(".")[-1] for u in unused] == ["json"]
+

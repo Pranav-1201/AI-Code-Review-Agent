@@ -638,15 +638,13 @@ def _parse_setup_py(path, add):
     # once per call, which a hostile file can repeat thousands of times.
     call = next(filter(is_setup, ast.walk(tree)), None)
     if call is not None:
-        for keyword in call.keywords:
-            if keyword.arg == "install_requires":
-                _add_requirements(add, literal(keyword.value), "runtime")
-            elif keyword.arg == "setup_requires":
-                _add_requirements(add, literal(keyword.value), "build")
-            elif keyword.arg == "extras_require":
-                extras = literal(keyword.value)
-                for group in (extras.values() if isinstance(extras, dict) else ()):
-                    _add_requirements(add, group, "optional")
+        # A dict, because ast.parse accepts the same keyword many times over.
+        keywords = {k.arg: k.value for k in call.keywords}
+        _add_requirements(add, literal(keywords.get("install_requires")), "runtime")
+        _add_requirements(add, literal(keywords.get("setup_requires")), "build")
+        extras = literal(keywords.get("extras_require"))
+        for group in (extras.values() if isinstance(extras, dict) else ()):
+            _add_requirements(add, group, "optional")
 
 
 def _parse_setup_cfg(path, add):

@@ -478,6 +478,7 @@ def _analyze_file_worker(args):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     metrics = complexity_analyzer.analyze_function(node, role=file_role) # Chunk 0: thread FINE role
                     metrics["function"] = node.name
+                    metrics["line"] = node.lineno
                     complexity_results.append(metrics)
         except Exception:
             pass

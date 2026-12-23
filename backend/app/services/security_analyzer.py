@@ -103,6 +103,16 @@ _SHELL_PROGRAMS = frozenset({
     "pwsh.exe", "env", "xargs", "nohup", "timeout", "sudo", "ssh",
 })
 
+_PICKLE_MODULES = ("pickle", "cPickle", "_pickle")
+
+# Every subprocess function that starts a program from its first argument.
+_SUBPROCESS_ATTRS = frozenset({"run", "call", "Popen", "check_output", "check_call"})
+
+# Whole words only. As substrings, "sign" matched `authorize_signal` and "mac"
+# matched `machine_id`, and the weak hash inside went unreported.
+_SIGNING_NAME_RE = re.compile(
+    r"(?:^|_)(?:sign(?:ed|er|ing|ature)?|(?:hex)?digest|token|h?mac)s?(?:_|$)")
+
 # The flags that turn an otherwise ordinary program into a command interpreter.
 _SHELL_COMMAND_FLAGS = frozenset({"-c", "/c", "--command", "-command", "-encodedcommand"})
 
@@ -559,6 +569,9 @@ class SecurityAnalyzer(ast.NodeVisitor):
             if _argv_program_is_safe(argv):
                 if shell_true:
                     return 'Medium', 'list argv with shell=True — shell flag is redundant and risky'
+                if shell is not None and shell_undecided and not all(
+                        isinstance(element, ast.Constant) for element in argv.elts):
+                    return 'Low', 'list argv, but a variable decides whether a shell runs it'
                 return 'Low', SAFE_SUBPROCESS_INVOCATION
 
         elif isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
@@ -609,9 +622,11 @@ class SecurityAnalyzer(ast.NodeVisitor):
 
             if bound == "os.system":
                 self._report_os_system(node, line)
-            elif bound in {"subprocess.Popen", "subprocess.call", "subprocess.run"}:
+            elif bound.startswith("subprocess.") and bound.split(".")[1] in _SUBPROCESS_ATTRS:
                 self._report_subprocess_call(node, line)
                 _handled_as_subprocess = True
+            elif bound in {f"{m}.{f}" for m in _PICKLE_MODULES for f in ("load", "loads")}:
+                self._report_unpickling(node, bound, line)
 
             if name == "eval":
                 is_constant_arg = len(node.args) > 0 and isinstance(node.args[0], ast.Constant)
@@ -697,7 +712,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
                 self._report_os_system(node, line)
 
             # subprocess commands
-            if attr in {"Popen", "call", "run"} and receiver == "subprocess":
+            if attr in _SUBPROCESS_ATTRS and receiver == "subprocess":
                 self._report_subprocess_call(node, line)
                 _handled_as_subprocess = True                 # PHASE 1 FIX
 
@@ -717,21 +732,14 @@ class SecurityAnalyzer(ast.NodeVisitor):
                     # dill/marshal/shelve are also RCE sinks but are left out
                     # deliberately: nothing in the corpus labels them, so their
                     # precision would be unmeasured. Add them with fixtures.
-                    if module in ("pickle", "cPickle", "_pickle"):
-                        severity, desc, tb, conf = self._apply_taint(
-                            node, "Critical",
-                            f"Use of {module}.{attr}() detected which may allow unsafe deserialization and remote code execution.")
-                        self._add_issue(
-                            severity=severity,
-                            description=desc,
-                            recommendation="Use json.loads() for data serialization, or implement HMAC validation before unpickling.",
-                            line=line,
-                            issue_type="Unsafe Deserialization",
-                            trust_boundary=tb,
-                            confidence_override=conf,
-                        )
+                    if module in _PICKLE_MODULES:
+                        self._report_unpickling(node, f"{module}.{attr}", line)
 
-                    elif module == "yaml" and not _has_safe_yaml_loader(node):
+                    elif (module == "yaml"
+                          # `yaml = YAML()` is ruamel, which loads safely. The
+                          # name has to come from an import to mean PyYAML.
+                          and "yaml" in self._module_aliases.values()
+                          and not _has_safe_yaml_loader(node)):
                         severity, desc, tb, conf = self._apply_taint(
                             node, "High",
                             f"Use of yaml.{attr}() without a safe Loader detected, which may allow unsafe deserialization.")
@@ -900,12 +908,55 @@ class SecurityAnalyzer(ast.NodeVisitor):
         while parent is not None:
             if isinstance(parent, ast.FunctionDef):
                 fname = parent.name.lower()
-                if any(kw in fname for kw in ('sign', 'digest', 'token', 'mac', 'hmac')):
+                if _SIGNING_NAME_RE.search(fname):
                     return 'hmac_digest'
                 break
             parent = self._parent_map.get(parent)
 
         return 'bare_hash'
+
+    def _report_unpickling(self, node, function, line):
+        severity, desc, tb, conf = self._apply_taint(
+            node, "Critical",
+            f"Use of {function}() detected which may allow unsafe deserialization and remote code execution.")
+        self._add_issue(
+            severity=severity,
+            description=desc,
+            recommendation="Use json.loads() for data serialization, or implement HMAC validation before unpickling.",
+            line=line,
+            issue_type="Unsafe Deserialization",
+            trust_boundary=tb,
+            confidence_override=conf,
+        )
+
+    def _report_weak_hash(self, node):
+        call = self._parent_map.get(node)
+        if isinstance(call, ast.Call) and any(
+                k.arg == "usedforsecurity" and isinstance(k.value, ast.Constant)
+                and k.value.value is False for k in call.keywords):
+            return   # the author has said so, in the way Python provides for it
+
+        # PHASE 1: context-aware severity instead of flat Medium
+        context = self._classify_sha_context(node)
+        severity, message = SHA_SEVERITY_MAP[context]
+        self._add_issue(
+            severity=severity,
+            description=message,
+            recommendation="Use hashlib.sha256() or hashlib.sha3_256() for secure hashing. MD5 and SHA1 are vulnerable to collision attacks.",
+            line=getattr(node, "lineno", 0),
+            issue_type="Weak Cryptography",
+            # SHA-1 under HMAC is a correct construction, not a weak
+            # hash. Reporting it means the findings list contains an
+            # entry whose own text says "computationally secure".
+            benign=(context == 'hmac_digest'),
+        )
+
+    def visit_Name(self, node):
+        # `from hashlib import md5` leaves a bare name where it is used.
+        if (isinstance(node.ctx, ast.Load)
+                and self._name_bindings.get(node.id) in ("hashlib.md5", "hashlib.sha1")):
+            self._report_weak_hash(node)
+        self.generic_visit(node)
 
     def visit_Attribute(self, node):
 
@@ -913,20 +964,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
 
         if isinstance(node.value, ast.Name) and node.value.id == "hashlib":
             if node.attr in ("md5", "sha1"):
-                # PHASE 1: context-aware severity instead of flat Medium
-                context = self._classify_sha_context(node)
-                severity, message = SHA_SEVERITY_MAP[context]
-                self._add_issue(
-                    severity=severity,
-                    description=message,
-                    recommendation="Use hashlib.sha256() or hashlib.sha3_256() for secure hashing. MD5 and SHA1 are vulnerable to collision attacks.",
-                    line=line,
-                    issue_type="Weak Cryptography",
-                    # SHA-1 under HMAC is a correct construction, not a weak
-                    # hash. Reporting it means the findings list contains an
-                    # entry whose own text says "computationally secure".
-                    benign=(context == 'hmac_digest'),
-                )
+                self._report_weak_hash(node)
 
         # tempfile.mktemp() race condition
         if isinstance(node.value, ast.Name) and node.value.id == "tempfile":

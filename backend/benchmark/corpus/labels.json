@@ -131,5 +131,16 @@
       {"type": "dead_function", "file": "src/lib/api.py", "name": "_wrap_chunks", "why": "external base with the same name as the class (Phase 2 / C3)"},
       {"type": "dead_function", "file": "src/lib/api.py", "name": "_on_result", "why": "registered by a decorator (Phase 2 / C3)"}
     ]
+  },
+  "f12_import_forms": {
+    "expected": [
+      {"type": "dead_import", "file": "pkg/compat.py", "name": "statistics.median"},
+      {"type": "dead_function", "file": "pkg/text.py", "name": "forgotten"},
+      {"type": "weak_crypto", "file": "main.py", "line": 8}
+    ],
+    "decoys": [
+      {"type": "dead_import", "file": "pkg/compat.py", "name": "functools.cached_property", "why": "the ImportError branch provides it too (Phase 2 / C9)"},
+      {"type": "dead_function", "file": "pkg/text.py", "name": "translate", "why": "called under an alias (Phase 2 / C9)"}
+    ]
   }
 }

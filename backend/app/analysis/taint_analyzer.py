@@ -216,8 +216,10 @@ def match_sink(node: ast.Call) -> Optional[Tuple[str, str, List[ast.expr]]]:
         if attr in {"system", "popen"} and _is_name(fn.value, "os") and node.args:
             return (f"os.{attr}", "command", [node.args[0]])
         # subprocess.run/call/Popen/check_output/check_call (or aliased receiver)
-        if attr in _SUBPROCESS_ATTRS and node.args:
-            return (f"subprocess.{attr}", "command", [node.args[0]])
+        if attr in _SUBPROCESS_ATTRS:
+            command = node.args[:1] or [k.value for k in node.keywords if k.arg == "args"]
+            if command:
+                return (f"subprocess.{attr}", "command", command)
         # unsafe deserialization
         if isinstance(fn.value, ast.Name):
             key = (fn.value.id, attr)
