@@ -510,6 +510,11 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
 # security_risks and the issue-explorer copy consistent.
 # ==========================================================
 
+# A repository with much copied code has thousands of pairs, more than half of
+# its report. The report states the full number and lists the most similar.
+MAX_DUPLICATE_PAIRS = 200
+
+
 def _category_to_type(category: str) -> str:
     return {
         "code_exec": "Dangerous Function",
@@ -972,28 +977,6 @@ def _build_insights(grouped_issues: List[Dict], prod_results: List[Dict],
     }
 
 
-def _attach_duplicates(file_reports: List[Dict], duplicates: List[Dict]) -> None:
-    """Write each file's duplicate partners onto its report row.
-
-    Matched on path first and file name second: the detector reports whichever
-    it has, and a bare name still has to find its row.
-    """
-    duplicate_map: Dict[str, List[Dict]] = {}
-    for dup in duplicates:
-        f1 = dup.get("file1", "")
-        f2 = dup.get("file2", "")
-        sim = dup.get("similarity", 100)
-
-        duplicate_map.setdefault(f1, []).append({"file": f2, "similarity": sim})
-        duplicate_map.setdefault(f2, []).append({"file": f1, "similarity": sim})
-
-    for report in file_reports:
-        fname = report.get("file_name", "")
-        fpath = report.get("file_path", "")
-        report["duplicates"] = (duplicate_map.get(fpath, [])
-                                or duplicate_map.get(fname, []))
-
-
 def _architecture_summary(results: List[Dict]) -> Tuple[Dict, Dict]:
     """PHASE 4: framework fingerprint + architecture smells.
 
@@ -1094,7 +1077,6 @@ class RepositoryReviewEngine:
             dependency_graph, repo_data)
         insights = _build_insights(grouped_issues, prod_results,
                                    most_central_file, most_reused_module)
-        _attach_duplicates(file_reports, duplicates)
         frameworks, architecture = _architecture_summary(results)
 
         summary = {
@@ -1131,7 +1113,8 @@ class RepositoryReviewEngine:
             "issues": grouped_issues,
             "dependencies": dependencies,
             "dependency_graph": dependency_graph,
-            "duplicates": duplicates,
+            "duplicates": sorted(duplicates, key=lambda d: -d.get("similarity", 0))[:MAX_DUPLICATE_PAIRS],
+            "duplicate_count": len(duplicates),
             "visualizations": visualizations,
             "insights": insights,
             "frameworks": frameworks,

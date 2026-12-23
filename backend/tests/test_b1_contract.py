@@ -161,9 +161,20 @@ def report(tmp_path):
 def test_the_report_carries_every_top_level_key(report):
     assert set(report) == {
         "repository_summary", "file_reports", "issues", "dependencies",
-        "dependency_graph", "duplicates", "visualizations", "insights",
+        "dependency_graph", "duplicates", "duplicate_count", "visualizations", "insights",
         "frameworks", "architecture",
     }
+
+
+def test_a_report_lists_the_most_similar_duplicates_and_counts_all(tmp_path, monkeypatch):
+    from backend.app.services import repository_review_engine as module
+    pairs = [{"file1": f"{n}.py", "file2": "x.py", "similarity": n} for n in range(300)]
+    monkeypatch.setattr(module, "detect_duplicates", lambda _data: pairs)
+    report = _engine().review_repository(str(tmp_path), _repo_data())
+    assert report["duplicate_count"] == 300
+    assert [d["similarity"] for d in report["duplicates"]] == list(range(299, 99, -1))
+    # The pairs are in the report once, not again on every file.
+    assert not any("duplicates" in f for f in report["file_reports"])
 
 
 def test_non_code_files_get_a_report_but_no_analysis(report):
