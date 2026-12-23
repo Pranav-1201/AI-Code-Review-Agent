@@ -37,6 +37,9 @@ ANALYZER_VERSION = "p2.8"
 
 
 def _repo(repo_path: str):
+    """Open a repository. Use it in a `with`: it keeps git processes running
+    inside the clone until it is closed, and Windows cannot delete a directory
+    that is in use."""
     # Imported lazily so a missing dependency degrades to full analysis
     # rather than breaking import of the whole analysis package.
     from git import Repo
@@ -46,7 +49,8 @@ def _repo(repo_path: str):
 def head_sha(repo_path: str) -> Optional[str]:
     """Current HEAD commit SHA, or None if the path isn't a usable git repo."""
     try:
-        return _repo(repo_path).head.commit.hexsha
+        with _repo(repo_path) as repo:
+            return repo.head.commit.hexsha
     except Exception:
         return None
 
@@ -65,18 +69,18 @@ def changed_files(repo_path: str, since_sha: str) -> Optional[Set[str]]:
     if not since_sha:
         return None
     try:
-        repo = _repo(repo_path)
-        head = repo.head.commit
-        try:
-            base = repo.commit(since_sha)
-        except Exception:
-            return None  # since_sha not reachable in this clone -> full
-        changed: Set[str] = set()
-        for d in base.diff(head):
-            for p in (d.a_path, d.b_path):
-                if p:
-                    changed.add(p.replace("\\", "/"))
-        return changed
+        with _repo(repo_path) as repo:
+            head = repo.head.commit
+            try:
+                base = repo.commit(since_sha)
+            except Exception:
+                return None  # since_sha not reachable in this clone -> full
+            changed: Set[str] = set()
+            for d in base.diff(head):
+                for p in (d.a_path, d.b_path):
+                    if p:
+                        changed.add(p.replace("\\", "/"))
+            return changed
     except Exception:
         return None
 

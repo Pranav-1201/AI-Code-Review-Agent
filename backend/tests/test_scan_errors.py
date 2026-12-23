@@ -40,7 +40,6 @@ def _git_failure(stderr):
                   "'https://github.com/acme/api/' not found"), "repo_not_found"),
     (_git_failure("fatal: unable to access 'https://github.invalid/a/b/': "
                   "Could not resolve host: github.invalid"), "host_unreachable"),
-    (_git_failure("fatal: remote error: upload-pack: not our ref 1111"), "commit_not_found"),
     (_git_failure("something new"), "download_failed"),
     (_git_failure(None), "download_failed"),
     (subprocess.TimeoutExpired(["git", "fetch"], 300), "timeout"),

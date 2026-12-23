@@ -317,9 +317,6 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
     `command` overrides the git argv and exists for tests; production callers
     leave it None.
     """
-    limit_mb = max_mb if max_mb is not None else max_repo_mb()
-    limit_bytes = limit_mb * 1024 * 1024
-
     # `git clone` parses a leading-dash argument as an option, and
     # --upload-pack=<cmd> executes <cmd>. api_guard.validate_repo_url already
     # requires an https:// URL on an allowlisted host, so this cannot be
@@ -334,6 +331,33 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         force_rmtree(dest)
 
     argv = command if command is not None else [*GIT_CLONE_BASE, "--", url, dest]
+    try:
+        _run_watched(argv, dest, max_mb, timeout, poll_seconds)
+    except subprocess.CalledProcessError:
+        # A half-written clone left in place is worse than absent: `git clone`
+        # refuses a non-empty destination, so the next scan would fail on it.
+        if os.path.exists(dest):
+            force_rmtree(dest)
+        raise
+
+
+def fetch_with_limit(repo_dir, *refspecs, max_mb=None, timeout=180, poll_seconds=2.0):
+    """`git fetch origin` in an existing clone, under the same size cap.
+
+    A failed fetch leaves the clone as it was. One that passes the cap or the
+    timeout deletes it.
+    """
+    _run_watched(
+        [*GIT, "-c", "http.postBuffer=524288000", "-C", repo_dir,
+         "fetch", "--no-auto-maintenance", "origin", *refspecs],
+        repo_dir, max_mb, timeout, poll_seconds)
+
+
+def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
+    """Run git, and kill it when `dest` grows past the cap or time runs out."""
+    limit_mb = max_mb if max_mb is not None else max_repo_mb()
+    limit_bytes = limit_mb * 1024 * 1024
+
     # A file, not a pipe: nobody reads while git runs, and a full pipe would
     # stop git until the timeout.
     said = tempfile.TemporaryFile()
@@ -379,12 +403,6 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         raise RepoTooLargeError(breach["size"] / (1024 * 1024), limit_mb)
 
     if proc.returncode != 0:
-        # Clear the partial tree here too, so every failure path out of this
-        # function leaves no directory behind. A half-written clone left in
-        # place is worse than absent: `git clone` refuses a non-empty
-        # destination, so the next scan of this repo would fail on it.
-        if os.path.exists(dest):
-            force_rmtree(dest)
         raise subprocess.CalledProcessError(
             proc.returncode, argv, stderr=_tail(said))
 

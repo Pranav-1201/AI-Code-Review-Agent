@@ -52,25 +52,31 @@ def origin(tmp_path, monkeypatch):
     new = commit("new.py", "def new():\n    return 2\n")
     _git(repo, "checkout", "-q", "-b", "side", old)
     side = commit("side.py", "def side():\n    return 3\n")
+    # Like a commit of a fork: the server hands it out, no branch has it.
+    _git(repo, "checkout", "-q", "-b", "fork", old)
+    fork = commit("fork.py", "def fork():\n    return 4\n")
     _git(repo, "checkout", "-q", "main")
+    _git(repo, "branch", "-q", "-D", "fork")
 
     real_clone = disk_guard.clone_with_limit
     monkeypatch.setattr(disk_guard, "clone_with_limit",
                         lambda _url, dest, **kw: real_clone(repo.as_uri(), dest, **kw))
 
-    def scan(sha=None):
+    def scan(sha=None, fails=False):
         scan_id = sm.create_scan(URL)
         main.run_scan_pipeline(scan_id, URL, commit=sha)
         done = sm.get_scan(scan_id)
+        if fails:
+            return done["error_code"]
         assert done["status"] == "complete", done
         report = done["result"]
         return report, sorted(f["file_path"] for f in report["file_reports"])
 
-    return scan, old, new, side
+    return scan, old, new, side, fork, repo
 
 
 def test_a_report_names_its_commit_and_time(origin):
-    scan, _old, new, _side = origin
+    scan, _old, new, *_ = origin
     report, files = scan()
     assert report["commit_sha"] == new
     assert report["scanned_at"].endswith("+00:00")
@@ -78,7 +84,7 @@ def test_a_report_names_its_commit_and_time(origin):
 
 
 def test_any_commit_can_be_scanned_and_the_next_scan_is_the_branch_again(origin):
-    scan, old, new, side = origin
+    scan, old, new, side, *_ = origin
     for sha, expected in ((side, ["old.py", "side.py"]), (old, ["old.py"]),
                           (None, ["new.py", "old.py"])):
         report, files = scan(sha)
@@ -86,14 +92,23 @@ def test_any_commit_can_be_scanned_and_the_next_scan_is_the_branch_again(origin)
         assert files == expected
 
 
-def test_a_fetch_that_passes_the_size_limit_is_refused(origin, monkeypatch):
+def test_a_commit_that_no_branch_or_tag_has_is_refused(origin):
+    scan, _old, new, _side, fork, repo = origin
+    assert _git(repo, "cat-file", "-t", fork) == "commit"
+    assert scan(fork, fails=True) == "commit_not_found"
+    assert scan("1" * 40, fails=True) == "commit_not_found"
+    assert scan()[0]["commit_sha"] == new       # the clone still works
+    _git(repo, "tag", "v1", fork)
+    assert scan(fork)[1] == ["fork.py", "old.py"]
+
+
+def test_a_growing_fetch_is_killed_and_the_clone_removed(origin, monkeypatch, tmp_path):
+    scan, old, *_ = origin
+    scan()
+    clone = next((tmp_path / "clones").iterdir())
     monkeypatch.setattr(disk_guard, "dir_size_bytes", lambda _p: 2 * 1024 ** 3)
-    monkeypatch.setattr(disk_guard, "clone_with_limit", lambda *a, **k: None)
-    monkeypatch.setattr(main, "run_git", lambda *a, **k: "")
-    monkeypatch.setattr(disk_guard, "force_rmtree", lambda _p: None)
-    scan_id = sm.create_scan(URL)
-    main.run_scan_pipeline(scan_id, URL, commit="a" * 40)
-    assert sm.get_scan(scan_id)["error_code"] == "repo_too_large"
+    assert scan(old, fails=True) == "repo_too_large"
+    assert not clone.exists()
 
 
 def test_only_a_full_sha_is_accepted_and_it_reaches_the_scan(monkeypatch):

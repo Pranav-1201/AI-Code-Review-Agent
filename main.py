@@ -28,7 +28,7 @@ from backend.app import disk_guard
 from backend.app import observability
 from backend.app import scan_deadline
 from backend.app.git_client import run_git
-from backend.app.scan_errors import classify
+from backend.app.scan_errors import ScanError, classify
 
 from backend.app.services.scan_manager import (
     DailyLimitReached,
@@ -291,6 +291,26 @@ def _usable_cached_clone(repo_dir: str) -> bool:
     return probe.returncode == 0
 
 
+def _checkout_commit(repo_dir: str, commit: str) -> None:
+    """Check out a commit that is on a branch or a tag of this repository.
+
+    Fetching the SHA by name would be cheaper, but a host also serves the
+    commits of every fork through the parent's URL. A report would then blame
+    the parent for code that was never in it.
+    """
+    disk_guard.fetch_with_limit(
+        repo_dir, "--prune", "--tags", "--force", "+refs/heads/*:refs/remotes/origin/*")
+    try:
+        holders = run_git(repo_dir, "for-each-ref", "--count=1", "--contains", commit,
+                          "refs/remotes", "refs/tags", timeout=60)
+    except subprocess.CalledProcessError:   # git does not know the commit
+        holders = ""
+    if not holders:
+        raise ScanError("commit_not_found",
+                        "No branch or tag of this repository has that commit.")
+    run_git(repo_dir, "reset", "--hard", commit, timeout=60)
+
+
 def run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str = "senior",
                       commit: str = None):
 
@@ -335,8 +355,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
             update_scan(scan_id, "cloning", 5, stage="cloning",
                         stage_detail="Refreshing repository (incremental)...")
             # Defect G: per-invocation config via `git -c`, never global.
-            run_git(repo_dir, "-c", "http.postBuffer=524288000",
-                    "fetch", "origin", timeout=180)
+            disk_guard.fetch_with_limit(repo_dir)
             run_git(repo_dir, "reset", "--hard", "FETCH_HEAD", timeout=60)
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
@@ -352,12 +371,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
             disk_guard.clone_with_limit(repo_url, repo_dir, timeout=300)
 
         if commit:
-            # Named, because the clone holds one branch and the commit may be
-            # on another.
-            run_git(repo_dir, "-c", "http.postBuffer=524288000",
-                    "fetch", "origin", commit, timeout=180)
-            run_git(repo_dir, "reset", "--hard", "FETCH_HEAD", timeout=60)
-        disk_guard.enforce_limit(repo_dir)
+            _checkout_commit(repo_dir, commit)
 
         update_scan(scan_id, "analyzing", 15,
                     stage="cloning", stage_detail="Repository ready")
