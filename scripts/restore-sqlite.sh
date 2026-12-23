@@ -69,15 +69,21 @@ echo "restoring $SNAPSHOT -> $DB_PATH"
 
 if [ -f "$DB_PATH" ]; then
 	aside="$DB_PATH.pre-restore-$(date -u +%Y%m%dT%H%M%SZ)"
-	mv "$DB_PATH" "$aside"
+	mv -T "$DB_PATH" "$aside"
 	echo "previous database moved aside: $aside"
 fi
 
-cp "$SNAPSHOT" "$DB_PATH"
+# Copy under an unpredictable name, then rename. A rename replaces whatever is at
+# the destination instead of following it, and the store is never half-written.
+incoming="$(mktemp "$db_dir/.restore.XXXXXX")"
+trap 'rm -f "$incoming"' EXIT
+cp "$SNAPSHOT" "$incoming"
+chmod 644 "$incoming"
 # This script runs as root and the API does not. Without this the restored
 # store is readable but every scan fails with "attempt to write a readonly
 # database". The directory already has the right owner, so copy it from there.
-chown -h "$(stat -c %u:%g "$db_dir")" "$DB_PATH"
+chown -h "$(stat -c %u:%g "$db_dir")" "$incoming"
+mv -fT "$incoming" "$DB_PATH"
 
 # The sidecars belong to the database that was just moved aside, not to the
 # one just restored. See the header comment.

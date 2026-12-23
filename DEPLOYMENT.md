@@ -366,8 +366,9 @@ Full annotated list, including the frontend and LLM variables: **`.env.example`*
 
 The API and the worker run as uid 10001, not root. A new `scan-data` volume gets
 the right owner by itself. A volume created by an image from before this change
-belongs to root, and every scan fails with `attempt to write a readonly
-database`. Hand it over once, with the stack stopped:
+belongs to root, and the API and worker do not start: their logs end with
+`sqlite3.OperationalError: unable to open database file`. Hand it over once, with
+the stack stopped:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm \
