@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -40,6 +40,7 @@ from backend.app.services.scan_manager import (
     complete_scan,
     get_file_code,
     get_scan,
+    latest_scan,
     list_scans,
     recover_interrupted_scans,
 )
@@ -59,6 +60,7 @@ from backend.database.review_repository import record_feedback, get_precision_es
 # scan_queue hands a scan to the Celery worker, or to a thread of this process
 # when no CELERY_BROKER_URL is configured.
 from backend.app.services import scan_queue
+from backend.app.services.badge import badge_svg
 from backend.app.services.celery_app import celery_app
 
 # Structured logging is configured before anything else so startup records
@@ -634,6 +636,34 @@ def scan_history(ids: str = Query("", max_length=_MAX_HISTORY * 37)):
         raise HTTPException(
             status_code=422, detail=f"ids must be at most {_MAX_HISTORY} scan ids.")
     return {"scans": list_scans(wanted)}
+
+
+def _latest(repository: str) -> Optional[dict]:
+    """The newest scan of 'host/owner/name', by the rules POST /scan has."""
+    try:
+        return latest_scan(api_guard.validate_repo_url(f"https://{repository}"))
+    except api_guard.RepoUrlError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/repo/{repository:path}")
+def newest_report(repository: str):
+    scan = _latest(repository)
+    if scan is None:
+        raise HTTPException(status_code=404, detail="This repository has not been scanned.")
+    return {"scan_id": scan["id"], "repo": scan["repo"]}
+
+
+# Always an image for a valid address: a README must not show a broken one.
+
+@app.get("/badge/{repository:path}.svg")
+def badge(repository: str):
+    scan = _latest(repository)
+    return Response(
+        badge_svg(scan["health_score"] if scan else None),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 # ----------------------------------------------------------

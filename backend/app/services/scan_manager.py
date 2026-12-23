@@ -177,6 +177,12 @@ def _get_connection() -> sqlite3.Connection:
             )
         """)
 
+        # Hosts ignore case in a repository's address.
+        _conn.execute("""
+            CREATE INDEX IF NOT EXISTS scan_states_by_repo
+            ON scan_states (repo COLLATE NOCASE, created_at)
+        """)
+
         _conn.commit()
 
     return _conn
@@ -569,6 +575,18 @@ def list_scans(scan_ids: List[str]) -> List[Dict]:
         "expired": row["status"] == "complete" and bool(row["no_report"]),
         **(json.loads(row["summary"]) if row["summary"] else _summarise(None)),
     } for row in rows]
+
+
+@_locked
+def latest_scan(repo_url: str) -> Optional[Dict]:
+    """The newest finished scan of a repository's default branch, or None."""
+    row = _get_connection().execute(
+        """
+        SELECT scan_id FROM scan_states
+        WHERE repo = ? COLLATE NOCASE AND status = 'complete' AND commit_sha IS NULL
+        ORDER BY created_at DESC, rowid DESC LIMIT 1
+        """, (repo_url,)).fetchone()
+    return list_scans([row["scan_id"]])[0] if row else None
 
 
 def _backfill(db: sqlite3.Connection, scan_id: str) -> None:

@@ -96,7 +96,8 @@ def auth_enabled() -> bool:
 
 
 def is_public_path(path: str) -> bool:
-    return path in PUBLIC_PATHS
+    # A badge is an image in somebody's README, which cannot send a key.
+    return path in PUBLIC_PATHS or path.startswith("/badge/")
 
 
 def is_stream_path(path: str) -> bool:
