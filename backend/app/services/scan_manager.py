@@ -228,6 +228,7 @@ def get_scan(scan_id: str) -> Optional[Dict]:
     # instead of "unknown reason". Additive — present only on failed scans.
     if isinstance(result, dict) and result.get("error"):
         out["error"] = result["error"]
+        out["error_code"] = result.get("error_code", "internal")
 
     return out
 
@@ -309,7 +310,8 @@ def recover_interrupted_scans() -> int:
         return 0
 
     result_json = json.dumps(
-        {"error": "Scan interrupted by a server restart before it finished."}
+        {"error": "Scan interrupted by a server restart before it finished.",
+         "error_code": "interrupted"}
     )
     db.execute(
         f"""

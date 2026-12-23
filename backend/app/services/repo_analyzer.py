@@ -149,7 +149,7 @@ def describe_unsupported(repo_path: str) -> str:
     if not counts:
         return (
             "This repository contains no files to analyse. "
-            f"ETPROJECT analyses {supported}."
+            f"This tool analyses {supported}."
         )
 
     # Name the languages behind the most common extensions, ignoring the
@@ -171,14 +171,14 @@ def describe_unsupported(repo_path: str) -> str:
     if not named:
         return (
             "This repository contains no source files this tool can analyse. "
-            f"ETPROJECT analyses {supported}."
+            f"This tool analyses {supported}."
         )
 
     found = ", ".join(named)
     return (
         f"No analysable source files found. This repository appears to "
-        f"contain {found}, which ETPROJECT does not analyse. "
-        f"ETPROJECT analyses {supported}."
+        f"contain {found}, which this tool does not analyse. "
+        f"This tool analyses {supported}."
     )
 
 
@@ -668,6 +668,10 @@ class RepoAnalyzer:
                 if ext not in ALL_EXTENSIONS:
                     continue
                 path = Path(root) / file
+                # A link can name any file on this machine, and the report
+                # shows source code.
+                if path.is_symlink():
+                    continue
                 file_paths.append(path)
 
         def _rel(path: Path) -> str:

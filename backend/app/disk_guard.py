@@ -24,8 +24,11 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+
+from backend.app.git_client import GIT, MAX_STDERR, git_env
 
 DEFAULT_MAX_CACHE_MB = 5120
 DEFAULT_MAX_REPO_MB = 1024
@@ -243,7 +246,7 @@ def evict_caches(clone_cache, prior_cache, max_mb=None, keep=None):
 # because by then the disk has already absorbed the whole repository — that
 # bounds the cache, not the peak.
 
-GIT_CLONE_BASE = ["git", "-c", "http.postBuffer=524288000", "clone",
+GIT_CLONE_BASE = [*GIT, "-c", "http.postBuffer=524288000", "clone",
                   "--single-branch"]
 
 
@@ -256,6 +259,13 @@ class RepoTooLargeError(RuntimeError):
         )
         self.size_mb = size_mb
         self.limit_mb = limit_mb
+
+
+def _tail(stream):
+    """The last MAX_STDERR characters written to a temporary file."""
+    size = stream.seek(0, os.SEEK_END)
+    stream.seek(max(0, size - MAX_STDERR))
+    return stream.read().decode("utf-8", errors="replace")
 
 
 def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
@@ -287,7 +297,10 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         force_rmtree(dest)
 
     argv = command if command is not None else [*GIT_CLONE_BASE, "--", url, dest]
-    proc = subprocess.Popen(argv)
+    # A file, not a pipe: nobody reads while git runs, and a full pipe would
+    # stop git until the timeout.
+    said = tempfile.TemporaryFile()
+    proc = subprocess.Popen(argv, env=git_env(), stderr=said)
 
     breach = {"size": None}
     done = threading.Event()
@@ -335,7 +348,8 @@ def clone_with_limit(url, dest, max_mb=None, timeout=300, poll_seconds=2.0,
         # destination, so the next scan of this repo would fail on it.
         if os.path.exists(dest):
             force_rmtree(dest)
-        raise subprocess.CalledProcessError(proc.returncode, argv)
+        raise subprocess.CalledProcessError(
+            proc.returncode, argv, stderr=_tail(said))
 
     # The clone can finish inside one poll interval, so the cap is enforced
     # once more against the finished tree.

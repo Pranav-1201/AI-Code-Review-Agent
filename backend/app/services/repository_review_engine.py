@@ -8,7 +8,7 @@ import json
 import sys
 from typing import Dict, List, NamedTuple, Tuple
 
-from backend.app.services.repo_analyzer import analyze_repository
+from backend.app.observability import get_logger
 from backend.app.services.llm_service import analyze_code
 from backend.app.analysis.heuristic_refactor_engine import HeuristicRefactorEngine
 from backend.app.analysis.dependency_analyzer import analyze_dependencies
@@ -22,6 +22,8 @@ from backend.app.analysis.cohesion_analyzer import NO_SIZE_FLAG
 from backend.app.analysis.taint_analyzer import propagate_interprocedural_taint
 from backend.app.analysis.framework_detector import summarize_frameworks
 from backend.app.analysis.architecture_analyzer import analyze_architecture
+
+logger = get_logger("etproject.review")
 
 _cache_manager = CacheManager()
 
@@ -259,9 +261,9 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
             smells
         )
 
-    except Exception as e:
+    except Exception:
 
-        print(f"Analysis failed for {file_name}: {e}")
+        logger.exception("review failed for %s", file_path)
 
         analysis_result = {
             "code_quality_score": 0,
@@ -269,7 +271,7 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
                 "issues": [{
                     "type": "analysis_error",
                     "severity": "high",
-                    "message": str(e)
+                    "message": "This file could not be reviewed."
                 }],
                 "security_risks": []
             }

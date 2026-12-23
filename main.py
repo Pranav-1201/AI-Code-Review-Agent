@@ -23,6 +23,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app import api_guard
 from backend.app import disk_guard
 from backend.app import observability
+from backend.app.git_client import run_git
+from backend.app.scan_errors import classify
 
 from backend.app.services.scan_manager import (
     create_scan,
@@ -317,15 +319,9 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             update_scan(scan_id, "cloning", 5, stage="cloning",
                         stage_detail="Refreshing repository (incremental)...")
             # Defect G: per-invocation config via `git -c`, never global.
-            subprocess.run(
-                ["git", "-C", repo_dir, "-c", "http.postBuffer=524288000",
-                 "fetch", "origin"],
-                check=True, timeout=180,
-            )
-            subprocess.run(
-                ["git", "-C", repo_dir, "reset", "--hard", "FETCH_HEAD"],
-                check=True, timeout=60,
-            )
+            run_git(repo_dir, "-c", "http.postBuffer=524288000",
+                    "fetch", "origin", timeout=180)
+            run_git(repo_dir, "reset", "--hard", "FETCH_HEAD", timeout=60)
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
         else:
@@ -360,8 +356,10 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
 
     except Exception as e:
 
-        logger.exception("scan failed: %s", e)
-        complete_scan(scan_id, {"error": str(e)})
+        error = classify(e)
+        logger.exception("scan failed (%s): %s", error.code,
+                         getattr(e, "stderr", None) or e)
+        complete_scan(scan_id, error.as_result())
 
 
 # ----------------------------------------------------------
@@ -445,7 +443,7 @@ def scan_status(scan_id: str):
     scan = get_scan(scan_id)
 
     if not scan:
-        return {"error": "Scan not found"}
+        raise HTTPException(status_code=404, detail="Scan not found.")
 
     return scan
 

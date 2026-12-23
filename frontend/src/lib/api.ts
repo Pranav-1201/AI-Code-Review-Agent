@@ -151,7 +151,7 @@ async function pollScanResult(
     if (status.status === "complete") return status.result;
 
     if (status.status === "error") {
-      throw new Error(`Scan failed on backend: ${status.error ?? "unknown reason"}`);
+      throw new Error(status.error ?? "The scan failed for an unknown reason.");
     }
 
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -218,7 +218,7 @@ function streamScanResult(
         settle(() => resolve(status.result));
       } else if (status.status === "error") {
         settle(() =>
-          reject(new Error(`Scan failed on backend: ${status.error ?? "unknown reason"}`))
+          reject(new Error(status.error ?? "The scan failed for an unknown reason."))
         );
       }
     };
