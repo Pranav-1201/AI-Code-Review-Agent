@@ -15,9 +15,11 @@ import hashlib
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import api_guard
@@ -44,7 +46,6 @@ from backend.app.services.repo_analyzer import (
     UnsupportedRepositoryError,
 )
 from backend.app.services import incremental
-from backend.app.services.settings_manager import load_settings, save_settings, reset_settings
 from backend.database.review_repository import record_feedback, get_precision_estimate
 
 # Real job queue (Phase 6 / Chunk 5). run_scan_task.delay() enqueues a scan onto
@@ -157,13 +158,14 @@ app.add_middleware(
 
 class RepoRequest(BaseModel):
     repo_path: str
-    explanation_depth: str = "senior"   # PHASE 5: junior | senior
+    explanation_depth: Literal["junior", "senior"] = "senior"
 
 
 class FeedbackRequest(BaseModel):
-    review_id: int
-    finding_key: str        # identifies the finding, e.g. "file.py:42:eval"
-    vote: str               # "up" (true positive) | "down" (false positive)
+    review_id: int = Field(ge=0, lt=2 ** 63)
+    # Identifies the finding, e.g. "file.py:42:eval".
+    finding_key: str = Field(min_length=1, max_length=500)
+    vote: Literal["up", "down"]     # true positive | false positive
 
 
 # ----------------------------------------------------------
@@ -201,8 +203,7 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
                     total_files=len(files))
 
     # Prevent extremely large repos
-    settings = load_settings()
-    max_files = settings.get("analysis", {}).get("max_files", 2000)
+    max_files = api_guard.max_scan_files()
     if len(files) > max_files:
         files = files[:max_files]
 
@@ -550,29 +551,8 @@ async def scan_status_stream(scan_id: str, request: Request):
 # frontend history survives a page reload instead of living only in memory.
 
 @app.get("/scans")
-def scan_history(limit: int = 50):
+def scan_history(limit: int = Query(50, ge=1, le=100)):
     return {"scans": list_scans(limit)}
-
-
-# ----------------------------------------------------------
-# Settings API
-# ----------------------------------------------------------
-
-@app.get("/settings")
-def get_settings():
-    return load_settings()
-
-
-@app.post("/settings")
-def update_settings(settings: dict):
-    saved = save_settings(settings)
-    return {"status": "saved", "settings": saved}
-
-
-@app.post("/settings/reset")
-def reset_all_settings():
-    defaults = reset_settings()
-    return {"status": "reset", "settings": defaults}
 
 
 # ----------------------------------------------------------
@@ -592,12 +572,9 @@ def submit_feedback(feedback: FeedbackRequest, request: Request):
             headers={"Retry-After": str(retry_after)},
         )
 
-    try:
-        feedback_id = record_feedback(
-            feedback.review_id, feedback.finding_key, feedback.vote
-        )
-    except ValueError as e:
-        return {"status": "error", "detail": str(e)}
+    feedback_id = record_feedback(
+        feedback.review_id, feedback.finding_key, feedback.vote
+    )
     return {"status": "recorded", "feedback_id": feedback_id,
             "precision": get_precision_estimate()}
 

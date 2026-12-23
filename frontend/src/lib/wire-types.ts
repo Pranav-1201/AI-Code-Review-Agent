@@ -189,36 +189,3 @@ export interface WireScanRow {
   issues_found?: number;
 }
 
-/** GET /settings. */
-export interface WireSettings {
-  analysis?: {
-    scan_depth?: string;
-    analysis_level?: string;
-    max_files?: number;
-    min_file_lines?: number;
-    ignored_patterns?: string[];
-  };
-  security?: Record<string, boolean>;
-  ai?: {
-    model?: string;
-    generate_suggestions?: boolean;
-    generate_explanations?: boolean;
-    generate_improved_code?: boolean;
-    max_suggestions_per_file?: number;
-  };
-  performance?: {
-    parallel_analysis?: boolean;
-    cache_results?: boolean;
-    timeout_seconds?: number;
-  };
-  ui?: {
-    chart_animations?: boolean;
-    show_line_numbers?: boolean;
-    default_code_tab?: string;
-  };
-  export?: {
-    default_format?: string;
-    include_source_code?: boolean;
-    include_patches?: boolean;
-  };
-}

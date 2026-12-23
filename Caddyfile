@@ -106,7 +106,7 @@
 	#
 	# `path` with multiple arguments is a logical OR, and its matches are exact
 	# rather than prefixes — /security is a route, /security/anything is not.
-	@spa path / /results /overview /file-analysis /security /quality 		/dependencies /duplicates /ai-suggestions /health /issues 		/visualizations /history /export /settings
+	@spa path / /results /overview /file-analysis /security /quality 		/dependencies /duplicates /ai-suggestions /health /issues 		/visualizations /history /export
 
 	# Known routes get the SPA shell, so a refresh on /history still works.
 	# `rewrite`, not `try_files`: we already know the answer is index.html, and

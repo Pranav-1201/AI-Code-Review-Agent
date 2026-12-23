@@ -22,7 +22,6 @@ export const SIDEBAR_LINKS: Record<string, string> = {
   "/visualizations": "Visualizations",
   "/history": "Scan History",
   "/export": "Export Report",
-  "/settings": "Settings",
 };
 
 /** Load the built-in demo report so pages have something to render. */
@@ -149,7 +148,6 @@ const sse = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
  * the specific patterns go last.
  */
 export async function mockBackend(page: Page) {
-  await page.route("**/settings", (route) => route.fulfill({ json: {} }));
 
   await page.route("**/scans", (route) => route.fulfill({ json: [] }));
 

@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Search, Shield, FileCode, BarChart3, GitBranch,
   Brain, Heart, History, AlertTriangle, Copy,
-  PieChart, Download, Settings, LayoutDashboard,
+  PieChart, Download, LayoutDashboard,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -41,7 +41,6 @@ const ICONS: Record<string, LucideIcon> = {
   "/visualizations": PieChart,
   "/history": History,
   "/export": Download,
-  "/settings": Settings,
 };
 
 /**

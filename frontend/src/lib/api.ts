@@ -1,4 +1,4 @@
-import type { WireReport, WireFile, WireScanRow, WireScanStatus, WireSettings } from "./wire-types";
+import type { WireReport, WireFile, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
 
@@ -63,7 +63,11 @@ async function extractErrorMessage(response: Response): Promise<string> {
   }
   try {
     const body = await response.json();
-    return body?.detail || body?.message || body?.error || `HTTP ${response.status}`;
+    // FastAPI reports a rejected field as a list of { loc, msg }.
+    const detail = Array.isArray(body?.detail)
+      ? body.detail.map((d: { msg?: string }) => d?.msg).filter(Boolean).join("; ")
+      : body?.detail;
+    return detail || body?.message || body?.error || `HTTP ${response.status}`;
   } catch {
     return `HTTP ${response.status} ${response.statusText}`;
   }
@@ -261,39 +265,3 @@ export async function listScans(): Promise<WireScanRow[]> {
   return Array.isArray(data) ? data : (data.scans || []);
 }
 
-// Settings. These lived as raw fetch("http://localhost:8000/...") calls inside
-// Settings.tsx, which meant they were invisible to the API_BASE / API key
-// wiring and 401'd the moment auth was switched on. Routed through here so the
-// trust boundary has exactly one crossing point on the client side too.
-export async function getSettings(): Promise<WireSettings> {
-  const response = await fetch(`${API_BASE}/settings`, { headers: apiHeaders() });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}
-
-export async function saveSettings(
-  settings: WireSettings
-): Promise<{ status: string; settings: WireSettings }> {
-  const response = await fetch(`${API_BASE}/settings`, {
-    method: "POST",
-    headers: apiHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(settings),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to save settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}
-
-export async function resetSettings(): Promise<{ status: string; settings: WireSettings }> {
-  const response = await fetch(`${API_BASE}/settings/reset`, {
-    method: "POST",
-    headers: apiHeaders(),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to reset settings: ${await extractErrorMessage(response)}`);
-  }
-  return response.json();
-}

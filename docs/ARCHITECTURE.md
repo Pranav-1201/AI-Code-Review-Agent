@@ -77,7 +77,7 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
     ├── lib/routes.ts      single route table — imports NOTHING
     ├── lib/api.ts         every backend call goes through here
     ├── components/        DashboardLayout, AppSidebar, ui/ (shadcn)
-    └── pages/             18 pages, lazily loaded
+    └── pages/             17 pages, lazily loaded
 ```
 
 **The `analysis/` vs `services/` split is the load-bearing boundary.**

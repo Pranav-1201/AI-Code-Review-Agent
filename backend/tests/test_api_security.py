@@ -179,7 +179,6 @@ def test_read_routes_are_protected_when_key_configured(client, monkeypatch):
     monkeypatch.setenv("API_KEY", "secret-key")
 
     assert c.get("/scans").status_code == 401
-    assert c.get("/settings").status_code == 401
 
 
 # ----------------------------------------------------------
@@ -238,7 +237,7 @@ def test_scan_accepts_allowlisted_https_urls(client, no_clone, good_url):
     r = c.post("/scan", json={"repo_path": good_url})
 
     assert r.status_code == 200, r.text
-    assert no_clone[-1]["repo_url"] == good_url
+    assert no_clone[-1]["repo_url"] == good_url.removesuffix(".git")
 
 
 def test_allowed_git_hosts_are_configurable(client, no_clone, monkeypatch):

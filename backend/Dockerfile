@@ -31,7 +31,7 @@ RUN pip install --no-cache-dir -r requirements.lock
 # Application code.
 COPY . .
 
-# Databases and settings live on a volume shared by api + worker.
+# Databases live on a volume shared by api + worker.
 ENV DATA_DIR=/data
 
 # Not root. The source under /app stays root-owned, so a process that is talked

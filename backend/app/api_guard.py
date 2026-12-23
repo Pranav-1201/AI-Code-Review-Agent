@@ -19,6 +19,7 @@
 #   ALLOWED_GIT_HOSTS     Comma-separated hostnames that may be cloned.
 #                         Setting it REPLACES the defaults (an explicit
 #                         allowlist means exactly what it says).
+#   MAX_SCAN_FILES        Files reviewed in one repository. Default 2000.
 #   RATE_LIMIT_PER_MINUTE Requests per minute per client per route. Default 60.
 #   REDIS_URL             If set, the rate-limit window is kept in Redis and the
 #                         budget is shared by every API replica. If UNSET the
@@ -33,6 +34,7 @@
 
 import ipaddress
 import os
+import re
 from urllib.parse import urlparse
 
 from backend.app import rate_limit_store
@@ -54,6 +56,16 @@ DEFAULT_ORIGINS = (
 
 # git clone targets are short; anything longer is a probe or an accident.
 MAX_REPO_URL_LENGTH = 512
+
+DEFAULT_MAX_SCAN_FILES = 2000
+
+# One owner, group or repository name. No leading dash, which git would read
+# as an option, and no percent sign, so an encoded "../" cannot pass.
+_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_.-]*")
+
+# GitHub and Bitbucket addresses are owner/repository. GitLab nests groups.
+_OWNER_REPO_HOSTS = frozenset({"github.com", "bitbucket.org"})
+_MAX_PATH_SEGMENTS = 10
 
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 _RATE_WINDOW_SECONDS = 60.0
@@ -137,7 +149,10 @@ def _is_private_host(hostname: str) -> bool:
 
 
 def validate_repo_url(url) -> str:
-    """Return the URL if it is safe to hand to `git clone`, else raise.
+    """Return the repository's one canonical address, or raise.
+
+    Canonical, because the address keys the clone cache, the history and the
+    queue: a trailing slash or ".git" must not make a second repository.
 
     Only https:// on an allowlisted host is accepted. That single rule kills the
     whole class the audit flagged: file:// reads local disk, ssh:// and the
@@ -157,7 +172,15 @@ def validate_repo_url(url) -> str:
             f"Repository URL exceeds {MAX_REPO_URL_LENGTH} characters."
         )
 
-    parsed = urlparse(candidate)
+    # urlparse drops newlines and tabs instead of refusing them.
+    if any(ch.isspace() or not ch.isprintable() for ch in candidate):
+        raise RepoUrlError("Repository URL must not contain spaces.")
+
+    try:
+        parsed = urlparse(candidate)
+        port = parsed.port
+    except ValueError:
+        raise RepoUrlError("Repository URL is not a valid address.") from None
 
     if parsed.scheme.lower() != "https":
         raise RepoUrlError(
@@ -181,10 +204,38 @@ def validate_repo_url(url) -> str:
             f"Allowed: {', '.join(allowed_git_hosts())}."
         )
 
-    if not parsed.path.strip("/"):
-        raise RepoUrlError("Repository URL must include an owner/repository path.")
+    if port not in (None, 443):
+        raise RepoUrlError("Repository URL must not name a port.")
 
-    return candidate
+    if parsed.query or parsed.fragment or parsed.params:
+        raise RepoUrlError("Repository URL must end at the repository name.")
+
+    return f"https://{hostname}/{_repository_path(hostname, parsed.path)}"
+
+
+def _repository_path(hostname: str, path: str) -> str:
+    """'owner/repository' from a URL path, or raise."""
+    trimmed = path.strip("/")
+    if trimmed.endswith(".git"):
+        trimmed = trimmed[: -len(".git")]
+    segments = trimmed.split("/")
+
+    if len(segments) < 2 or not segments[-1]:
+        raise RepoUrlError("Repository URL must include an owner/repository path.")
+    for segment in segments:
+        if segment in (".", "..") or not _PATH_SEGMENT.fullmatch(segment):
+            raise RepoUrlError("Repository URL contains an invalid name.")
+    if (len(segments) > _MAX_PATH_SEGMENTS
+            or (hostname in _OWNER_REPO_HOSTS and len(segments) != 2)):
+        raise RepoUrlError(
+            "Repository URL must be the repository's main page, "
+            "for example https://github.com/owner/repository.")
+    return trimmed
+
+
+def max_scan_files() -> int:
+    """The most files one scan reviews. Set by the operator, not by callers."""
+    return _positive_int_env("MAX_SCAN_FILES", DEFAULT_MAX_SCAN_FILES)
 
 
 # ----------------------------------------------------------
@@ -204,15 +255,17 @@ def validate_repo_url(url) -> str:
 # DEPLOYMENT.md.
 
 
-def rate_limit_per_minute() -> int:
-    raw = os.getenv("RATE_LIMIT_PER_MINUTE", "").strip()
-    if not raw:
-        return DEFAULT_RATE_LIMIT_PER_MINUTE
+def _positive_int_env(name: str, default: int) -> int:
+    """A positive integer from the environment, or the default."""
     try:
-        value = int(raw)
+        value = int(os.getenv(name, "").strip())
     except ValueError:
-        return DEFAULT_RATE_LIMIT_PER_MINUTE
-    return value if value > 0 else DEFAULT_RATE_LIMIT_PER_MINUTE
+        return default
+    return value if value > 0 else default
+
+
+def rate_limit_per_minute() -> int:
+    return _positive_int_env("RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE)
 
 
 def reset_rate_limiter():

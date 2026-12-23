@@ -35,7 +35,6 @@ const PAGES: Record<string, ReturnType<typeof lazy>> = {
   "/visualizations": lazy(() => import("@/pages/Visualizations")),
   "/history": lazy(() => import("@/pages/ScanHistory")),
   "/export": lazy(() => import("@/pages/ExportReport")),
-  "/settings": lazy(() => import("@/pages/Settings")),
 };
 
 const NotFound = lazy(() => import("@/pages/NotFound"));

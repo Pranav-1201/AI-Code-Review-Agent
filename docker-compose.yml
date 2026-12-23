@@ -63,6 +63,7 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       SCAN_DB_PATH: /data/scan_states.db
+      MAX_SCAN_FILES: ${MAX_SCAN_FILES:-}
     volumes:
       - scan-data:/data
     depends_on:

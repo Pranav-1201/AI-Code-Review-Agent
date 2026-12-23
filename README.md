@@ -159,7 +159,6 @@ Available pages include:
 * Visualizations
 * Scan History
 * Export Report
-* Settings
 
 This allows developers to explore their repository from **multiple analytical perspectives**.
 

@@ -43,28 +43,17 @@ def test_default_data_dir_is_outside_the_source_tree(monkeypatch):
 
 def test_no_runtime_file_is_written_in_the_source_tree():
     from backend.app.services import (
-        cache_manager, incremental, scan_manager, settings_manager,
+        cache_manager, incremental, scan_manager,
     )
     from backend.database import connection
 
     written = {
-        "settings": settings_manager.settings_file(),
         "scan store": scan_manager._DB_PATH,
         "reviews": connection.DB_PATH,
         "file cache": cache_manager.CACHE_DIR,
         "incremental cache": incremental.CACHE_DIR,
     }
     assert {k: str(v) for k, v in written.items() if _inside_repo(v)} == {}
-
-
-def test_settings_round_trip_through_the_data_dir(monkeypatch, tmp_path):
-    from backend.app.services import settings_manager
-
-    monkeypatch.setenv("DATA_DIR", str(tmp_path / "new" / "dir"))
-    settings_manager.save_settings({"analysis": {"max_files": 7}})
-
-    assert (tmp_path / "new" / "dir" / "settings.json").is_file()
-    assert settings_manager.load_settings()["analysis"]["max_files"] == 7
 
 
 def _scan_store_path(**env):

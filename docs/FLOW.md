@@ -37,7 +37,8 @@ Inside `start_scan`, in this order — and the order is the point:
    first**, so a flood of malformed URLs is shed as cheaply as valid ones.
    Returns a retry-after → `429`.
 2. `api_guard.validate_repo_url(payload.repo_path)` — host allowlist, private-IP
-   rejection, length cap. Raises `RepoUrlError` → `422`.
+   rejection, length cap, owner/repository path. Returns the canonical address,
+   which keys the clone cache. Raises `RepoUrlError` → `422`.
 3. `create_scan(repo_url)` → a `scan_id`
 4. `run_scan_task.delay(scan_id, repo_url, explanation_depth)`
 
@@ -80,7 +81,8 @@ _run_scan_pipeline(scan_id, repo_url, explanation_depth)
 └─ complete_scan(scan_id, result)
 ```
 
-Failure path: the `except` calls `complete_scan(scan_id, {"error": str(e)})`.
+Failure path: the `except` calls `complete_scan` with
+`scan_errors.classify(e)`: a code and a sentence. The exception goes to the log.
 Every failure still reaches a terminal state — which is exactly why the disk
 sweep is kept outside the try.
 
@@ -100,7 +102,7 @@ run_pipeline
 │     complexity_metrics, cyclomatic_complexity, documentation_coverage,
 │     file_type (production/test), file_role, cohesion.
 │
-├─ settings = load_settings(); max_files (default 2000)
+├─ max_files = api_guard.max_scan_files()   (MAX_SCAN_FILES, default 2000)
 │     files = files[:max_files]        ← large repos are TRUNCATED here
 │
 ├─ dependency_graph = build_dependency_graph(files)
@@ -135,7 +137,7 @@ Two routes, and the frontend uses both:
 
 ## Path 2 — the frontend calling the backend
 
-Every call funnels through one module. This is deliberate: settings pages used
+Every call funnels through one module. This is deliberate: pages used
 to hold raw `fetch("http://localhost:8000/...")` calls, which were invisible to
 the API-base and API-key handling.
 
@@ -144,7 +146,7 @@ frontend/src/lib/api.ts
 ├─ API_BASE  = VITE_API_BASE ?? "http://localhost:8000"   ← BUILD-time inline
 ├─ API_KEY   = VITE_API_KEY                               ← BUILD-time inline
 ├─ apiHeaders(extra)  → adds X-API-Key when present
-└─ startScan / getScan / getScans / getSettings / saveSettings / resetSettings
+└─ startScan / getScanStatus / listScans
 ```
 
 **`VITE_*` values are inlined at build time, not read at runtime.** Changing one

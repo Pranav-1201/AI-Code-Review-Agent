@@ -65,11 +65,10 @@ def test_feedback_roundtrip_and_precision(client):
                json={"review_id": 1, "finding_key": "a.py:2:pickle", "vote": "down"})
     assert r.json()["precision"] == {"up": 3, "down": 1, "total": 4, "precision": 0.75}
 
-    # Invalid vote must return an error object, never a 500.
+    # An invalid vote is the caller's error, never a 500.
     r = c.post("/feedback",
                json={"review_id": 1, "finding_key": "x", "vote": "meh"})
-    assert r.status_code == 200
-    assert r.json()["status"] == "error"
+    assert r.status_code == 422
 
     # Persisted and read back.
     assert c.get("/feedback/precision").json() == {
