@@ -12,6 +12,9 @@ from backend.database.connection import get_connection
 # Feedback loop (Phase 5)
 # ----------------------------------------------------------
 
+MAX_FEEDBACK_ROWS = 100_000
+
+
 def record_feedback(review_id: int, finding_key: str, vote: str) -> int:
     """
     Persist a thumbs up/down on a specific finding.
@@ -32,6 +35,9 @@ def record_feedback(review_id: int, finding_key: str, vote: str) -> int:
             (review_id, finding_key, vote),
         )
         feedback_id = cursor.lastrowid
+        # Anyone may vote, so the table has a ceiling. The newest votes stay.
+        cursor.execute("DELETE FROM feedback WHERE id <= ?",
+                       (feedback_id - MAX_FEEDBACK_ROWS,))
         conn.commit()
 
     return feedback_id

@@ -18,6 +18,7 @@
 # celery_app.py reads at import time and is correspondingly painful to test):
 #   MAX_CACHE_MB   Combined ceiling across both caches. Default 5120.
 #   MAX_REPO_MB    Ceiling on a single cloned repository. Default 1024.
+#   MAX_FILE_CACHE_MB   Ceiling on the per-file review cache. Default 512.
 
 import os
 import shutil
@@ -32,6 +33,7 @@ from backend.app.git_client import GIT, MAX_STDERR, git_env
 
 DEFAULT_MAX_CACHE_MB = 5120
 DEFAULT_MAX_REPO_MB = 1024
+DEFAULT_MAX_FILE_CACHE_MB = 512
 
 
 def _int_env(name, default):
@@ -52,6 +54,10 @@ def max_cache_mb():
 
 def max_repo_mb():
     return _int_env("MAX_REPO_MB", DEFAULT_MAX_REPO_MB)
+
+
+def max_file_cache_mb():
+    return _int_env("MAX_FILE_CACHE_MB", DEFAULT_MAX_FILE_CACHE_MB)
 
 
 def force_rmtree(path, attempts=10, delay=0.2):
@@ -233,6 +239,37 @@ def evict_caches(clone_cache, prior_cache, max_mb=None, keep=None):
         evicted.append(key)
 
     return evicted
+
+
+def evict_files(directory, max_mb=None):
+    """Delete the oldest .json files directly inside `directory` until it fits.
+
+    Subdirectories are left alone: the prior-scan store lives in one and has
+    its own rule above. Returns how many files were deleted.
+    """
+    limit_bytes = (max_mb if max_mb is not None else max_file_cache_mb()) * 1024 * 1024
+    entries = []
+    try:
+        with os.scandir(directory) as listing:
+            for entry in listing:
+                if entry.name.endswith(".json") and entry.is_file(follow_symlinks=False):
+                    info = entry.stat(follow_symlinks=False)
+                    entries.append((info.st_mtime, info.st_size, entry.path))
+    except OSError:
+        return 0
+
+    total = sum(size for _mtime, size, _path in entries)
+    deleted = 0
+    for _mtime, size, path in sorted(entries):
+        if total <= limit_bytes:
+            break
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+        total -= size
+        deleted += 1
+    return deleted
 
 
 # ----------------------------------------------------------

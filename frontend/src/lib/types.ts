@@ -77,6 +77,10 @@ export interface FileAnalysis {
   patch: string | null;
   /** Empty for scans recorded before J3 added change tracking. */
   refactorChanges?: RefactorChange[];
+  /** The code fields above are empty until useFileCode loads them. */
+  codeOnDemand?: boolean;
+  /** Known before the edits themselves are loaded. */
+  suggestedEditCount?: number;
 
   language: string;
 

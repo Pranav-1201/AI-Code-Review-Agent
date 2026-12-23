@@ -4,7 +4,7 @@ import type { WireDependency, WireFile, WireReport } from "./wire-types";
 /**
  * Maps the backend API response to our frontend ScanReport type.
  */
-export function mapApiResponse(data: WireReport, repoUrl: string): ScanReport {
+export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: string): ScanReport {
   const repoName = repoUrl.split("/").pop() || "repository";
 
   const summary = data.repository_summary || data.summary || {};
@@ -127,7 +127,7 @@ export function mapApiResponse(data: WireReport, repoUrl: string): ScanReport {
   })();
 
   return {
-    id: `scan-${Date.now()}`,
+    id: scanId ?? `scan-${Date.now()}`,
     repoUrl,
     repoName,
     timestamp: new Date().toISOString(),
@@ -247,10 +247,9 @@ function mapFile(f: WireFile): FileAnalysis {
     explanation: f.explanation || f.refactor_summary || f.ai_explanation || f.summary || "",
     explanationSource: f.explanation_source || f.explanationSource || undefined,
     suggestions: f.suggestions || f.improvements || f.ai_suggestions || [],
-    improved_code: f.improved_code || f.refactor_suggestion || f.refactored_code || "",
-    original_code: f.original_code || f.content || f.source_code || "",
-    patch: f.patch || f.diff || null,
-    refactorChanges: normalizeRefactorChanges(f.refactor_changes),
+    ...mapFileCode(f),
+    codeOnDemand: f.code_on_demand === true,
+    suggestedEditCount: f.suggested_edit_count,
     language: f.language || f.lang || "unknown",
     duplicates: (f.duplicates || []).map((d) => ({
       file: d.file || d.file2 || d.path || "",
@@ -261,6 +260,20 @@ function mapFile(f: WireFile): FileAnalysis {
     fileRole: f.file_role || f.fileRole || undefined,
   };
 }
+
+/** The code fields of a file, from a whole report or from the per-file route. */
+export function mapFileCode(f: WireFile): FileCode {
+  return {
+    improved_code: f.improved_code || f.refactor_suggestion || f.refactored_code || "",
+    original_code: f.original_code || f.content || f.source_code || "",
+    patch: f.patch || f.diff || null,
+    refactorChanges: normalizeRefactorChanges(f.refactor_changes),
+  };
+}
+
+export type FileCode = Pick<
+  FileAnalysis, "improved_code" | "original_code" | "patch" | "refactorChanges"
+>;
 
 /**
  * Coerce a dependency's advisory list into `Vulnerability` objects.

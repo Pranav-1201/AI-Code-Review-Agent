@@ -4,10 +4,14 @@
 # Persistence: SQLite (survives process restarts)
 # ==========================================================
 
-import os
+import contextlib
+import functools
 import json
+import os
 import sqlite3
+import threading
 import uuid
+import zlib
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
@@ -24,6 +28,34 @@ from backend.app.paths import data_dir
 
 _DB_PATH = os.getenv("SCAN_DB_PATH") or str(data_dir() / "scan_states.db")
 _conn: Optional[sqlite3.Connection] = None
+
+# One connection serves every request thread and the scan thread. SQLite would
+# interleave their statements inside one transaction, so each public function
+# holds this lock from its first statement to its commit.
+_lock = threading.RLock()
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def held(*args, **kwargs):
+        with _lock:
+            return fn(*args, **kwargs)
+    return held
+
+
+# ----------------------------------------------------------
+# Retention
+# ----------------------------------------------------------
+# ENV (read at call time):
+#   MAX_SCANS_PER_REPO   Finished scans kept for one repository. Default 10.
+#   MAX_STORED_SCANS     Finished scans kept in total. Default 200.
+
+DEFAULT_MAX_SCANS_PER_REPO = 10
+DEFAULT_MAX_STORED_SCANS = 200
+
+# Kept out of the report and served one file at a time by GET /scan/{id}/file.
+# They were 95% of a report's size: 3.8 MB of click's 4.0 MB.
+FILE_CODE_FIELDS = ("original_code", "improved_code", "patch", "refactor_changes")
 
 # A scan is "done" only in one of these states. Everything else
 # (starting / cloning / analyzing / finalizing) is in-flight and, if seen
@@ -50,8 +82,14 @@ def _get_connection() -> sqlite3.Connection:
 
     if _conn is None:
         os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
-        _conn = sqlite3.connect(_DB_PATH, check_same_thread=False)
+        # The API and the worker write to one file, so wait for the other
+        # process instead of failing with "database is locked".
+        _conn = sqlite3.connect(_DB_PATH, check_same_thread=False, timeout=30)
         _conn.row_factory = sqlite3.Row
+
+        # Only takes effect on a new file. In an older one the pages of deleted
+        # scans are reused, but the file does not shrink.
+        _conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
 
         # WAL mode: readers never block writers, writers never block readers
         _conn.execute("PRAGMA journal_mode=WAL")
@@ -72,13 +110,20 @@ def _get_connection() -> sqlite3.Connection:
             )
         """)
 
-        # Migration: databases created before scan-history (Fix K) lack
-        # created_at. Add it in place; a duplicate-column error just means a
-        # fresh DB already has it. Additive and idempotent across restarts.
-        try:
-            _conn.execute("ALTER TABLE scan_states ADD COLUMN created_at TEXT")
-        except sqlite3.OperationalError:
-            pass
+        # Migrations: add what an older database lacks. A duplicate-column
+        # error means it is there already. Additive and idempotent.
+        for column in ("created_at TEXT", "summary TEXT"):
+            with contextlib.suppress(sqlite3.OperationalError):
+                _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
+
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS scan_files (
+                scan_id   TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                code      BLOB NOT NULL,
+                PRIMARY KEY (scan_id, file_path)
+            )
+        """)
 
         _conn.commit()
 
@@ -87,10 +132,9 @@ def _get_connection() -> sqlite3.Connection:
 
 # ----------------------------------------------------------
 # Public API
-# (Signatures are identical to the original in-memory version
-#  so all callers remain unchanged)
 # ----------------------------------------------------------
 
+@_locked
 def create_scan(repo_url: str) -> str:
     """
     Register a new scan in the database and return its scan_id.
@@ -116,6 +160,7 @@ def create_scan(repo_url: str) -> str:
     return scan_id
 
 
+@_locked
 def update_scan(
     scan_id: str,
     status: str,
@@ -156,13 +201,62 @@ def update_scan(
     db.commit()
 
 
+def _split_code(result):
+    """Separate a result into the report and each file's code.
+
+    Returns (report, {path: code fields}). The caller's result is not changed:
+    the prior-scan store and the caches still need it whole.
+    """
+    if not isinstance(result, dict) or not isinstance(result.get("file_reports"), list):
+        return result, {}
+
+    code_by_path = {}
+    slim_files = []
+    for report in result["file_reports"]:
+        path = report.get("file_path")
+        if not path:
+            slim_files.append(report)
+            continue
+        code = {field: report.get(field) for field in FILE_CODE_FIELDS}
+        code["original_code"] = code["original_code"] or report.get("content") or ""
+        code_by_path[path] = code
+        slim = {k: v for k, v in report.items()
+                if k not in FILE_CODE_FIELDS and k != "content"}
+        slim["code_on_demand"] = True
+        slim["suggested_edit_count"] = len(code["refactor_changes"] or [])
+        slim_files.append(slim)
+
+    return {**result, "file_reports": slim_files}, code_by_path
+
+
+def _summarise(result) -> Dict:
+    """The few numbers the history list shows for one scan."""
+    summary: Dict = {}
+    issues_found = 0
+    if isinstance(result, dict):
+        summary = result.get("repository_summary") or result.get("summary") or {}
+        for report in (result.get("file_reports") or result.get("reports") or []):
+            issues_found += len(report.get("issues") or [])
+    return {
+        "health_score": summary.get("health_score", 0),
+        "files_analyzed": summary.get("files_analyzed", summary.get("files", 0)),
+        "issues_found": issues_found,
+    }
+
+
+@_locked
 def complete_scan(scan_id: str, result):
     """
-    Mark a scan as complete and persist the full result payload.
-    The result object is serialized to JSON text for storage.
+    Mark a scan as finished and store its report.
+
+    Each file's code goes to its own row, so the report stays small enough to
+    send whole. Older scans beyond the retention limits are deleted here.
     """
 
     db = _get_connection()
+
+    result, code_by_path = _split_code(result)
+    summary_json = json.dumps(_summarise(result))
 
     # Serialize result to JSON — handles dicts, lists, and None
     result_json = json.dumps(result, default=str) if result is not None else None
@@ -183,14 +277,64 @@ def complete_scan(scan_id: str, result):
             progress     = 100,
             stage        = ?,
             stage_detail = ?,
-            result       = ?
+            result       = ?,
+            summary      = ?
         WHERE scan_id = ?
         """,
-        (status, status, stage_detail, result_json, scan_id)
+        (status, status, stage_detail, result_json, summary_json, scan_id)
     )
+    db.executemany(
+        "INSERT OR REPLACE INTO scan_files (scan_id, file_path, code) VALUES (?, ?, ?)",
+        ((scan_id, path, zlib.compress(json.dumps(code, default=str).encode("utf-8")))
+         for path, code in code_by_path.items()),
+    )
+    _prune(db)
     db.commit()
+    db.execute("PRAGMA incremental_vacuum")
 
 
+def _limit(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _prune(db: sqlite3.Connection) -> None:
+    """Delete finished scans beyond the per-repository and total limits."""
+    expired = [row["scan_id"] for row in db.execute(
+        """
+        SELECT scan_id FROM (
+            SELECT scan_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY repo ORDER BY created_at DESC, rowid DESC) AS in_repo,
+                   ROW_NUMBER() OVER (
+                       ORDER BY created_at DESC, rowid DESC) AS overall
+            FROM scan_states
+            WHERE status IN ('complete', 'error')
+        )
+        WHERE in_repo > ? OR overall > ?
+        """,
+        (_limit("MAX_SCANS_PER_REPO", DEFAULT_MAX_SCANS_PER_REPO),
+         _limit("MAX_STORED_SCANS", DEFAULT_MAX_STORED_SCANS)),
+    )]
+    for scan_id in expired:
+        db.execute("DELETE FROM scan_files WHERE scan_id = ?", (scan_id,))
+        db.execute("DELETE FROM scan_states WHERE scan_id = ?", (scan_id,))
+
+
+@_locked
+def get_file_code(scan_id: str, file_path: str) -> Optional[Dict]:
+    """One file's source and suggested edits, or None if there is no such file."""
+    row = _get_connection().execute(
+        "SELECT code FROM scan_files WHERE scan_id = ? AND file_path = ?",
+        (scan_id, file_path),
+    ).fetchone()
+    return json.loads(zlib.decompress(row["code"])) if row else None
+
+
+@_locked
 def get_scan(scan_id: str) -> Optional[Dict]:
     """
     Retrieve a scan state by ID.
@@ -233,22 +377,26 @@ def get_scan(scan_id: str) -> Optional[Dict]:
     return out
 
 
+@_locked
 def list_scans(limit: int = 50) -> List[Dict]:
     """Return recent COMPLETED scans as compact history rows (Fix K).
 
     Powers the frontend Scan History page so history survives a page reload
     instead of living only in browser memory. Only status='complete' scans are
     listed — they carry a full result payload to summarise; in-flight and
-    errored scans are omitted. health_score/files_analyzed come from the stored
-    result's repository_summary and issues_found is summed across file_reports;
+    errored scans are omitted. health_score/files_analyzed come from the report's
+    repository_summary and issues_found is summed across file_reports;
     a malformed or legacy row degrades to zeros rather than failing the list.
     Ordered newest-first by created_at (NULLs from pre-migration rows sort last).
+
+    The numbers are stored when the scan finishes. Reading them out of each
+    report parsed every stored report on every page load.
     """
     db = _get_connection()
 
     rows = db.execute(
         """
-        SELECT scan_id, repo, created_at, result
+        SELECT scan_id, repo, created_at, summary
         FROM scan_states
         WHERE status = 'complete'
         ORDER BY created_at DESC
@@ -259,32 +407,37 @@ def list_scans(limit: int = 50) -> List[Dict]:
 
     history: List[Dict] = []
     for row in rows:
-        summary: Dict = {}
-        issues_found = 0
-        try:
-            result = json.loads(row["result"]) if row["result"] else {}
-            summary = result.get("repository_summary") or result.get("summary") or {}
-            for report in (result.get("file_reports") or result.get("reports") or []):
-                issues_found += len(report.get("issues") or [])
-        except (json.JSONDecodeError, TypeError, AttributeError):
-            summary = {}
-
+        summary = (json.loads(row["summary"]) if row["summary"]
+                   else _backfill_summary(db, row["scan_id"]))
         history.append({
-            "id":             row["scan_id"],
-            "repo":           row["repo"],
-            "timestamp":      row["created_at"],
-            "health_score":   summary.get("health_score", 0),
-            "files_analyzed": summary.get("files_analyzed", summary.get("files", 0)),
-            "issues_found":   issues_found,
+            "id": row["scan_id"],
+            "repo": row["repo"],
+            "timestamp": row["created_at"],
+            **summary,
         })
 
     return history
+
+
+def _backfill_summary(db: sqlite3.Connection, scan_id: str) -> Dict:
+    """Summarise a scan stored before the summary column existed, once."""
+    row = db.execute("SELECT result FROM scan_states WHERE scan_id = ?",
+                     (scan_id,)).fetchone()
+    try:
+        summary = _summarise(json.loads(row["result"]) if row["result"] else {})
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        summary = _summarise({})
+    db.execute("UPDATE scan_states SET summary = ? WHERE scan_id = ?",
+               (json.dumps(summary), scan_id))
+    db.commit()
+    return summary
 
 
 # ----------------------------------------------------------
 # Zombie-scan recovery (Phase 6 / Chunk 5)
 # ----------------------------------------------------------
 
+@_locked
 def recover_interrupted_scans() -> int:
     """Reconcile scans left mid-flight by a previous process.
 

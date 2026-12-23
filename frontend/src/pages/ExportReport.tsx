@@ -74,7 +74,7 @@ export default function ExportReport() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground mb-4">Full structured data including all metrics, issues, and suggestions.</p>
+            <p className="text-sm text-muted-foreground mb-4">Every metric, issue and suggestion as structured data. Source code is not included.</p>
             <Button onClick={exportJSON} className="w-full gap-2">
               <Download className="w-4 h-4" />
               Download JSON

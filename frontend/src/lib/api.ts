@@ -1,4 +1,4 @@
-import type { WireReport, WireFile, WireScanRow, WireScanStatus } from "./wire-types";
+import type { WireReport, WireFile, WireFileCode, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
 
@@ -248,7 +248,17 @@ export async function startAndStreamScan(
   onProgress?: (status: WireScanStatus) => void
 ) {
   const scanId = await startScan(repoPath);
-  return streamScanResult(scanId, onProgress);
+  return { scanId, result: await streamScanResult(scanId, onProgress) };
+}
+
+// One file's source and suggested edits. The report leaves them out.
+export async function getFileCode(scanId: string, path: string, signal?: AbortSignal): Promise<WireFileCode> {
+  const response = await fetch(
+    `${API_BASE}/scan/${encodeURIComponent(scanId)}/file?path=${encodeURIComponent(path)}`,
+    { headers: apiHeaders(), signal },
+  );
+  if (!response.ok) throw new Error(await extractErrorMessage(response));
+  return response.json();
 }
 
 // List past completed scans (persisted history — survives a page reload).

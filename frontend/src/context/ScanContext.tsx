@@ -74,11 +74,9 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
     try {
 
-      const rawData = await startAndStreamScan(repoUrl, (status) => {
+      const { scanId, result: rawData } = await startAndStreamScan(repoUrl, (status) => {
         setScanStatus(status);
       });
-
-      console.log("Raw API Response:", rawData);
 
       const normalized: WireReport = Array.isArray(rawData)
         ? { file_reports: rawData }
@@ -97,7 +95,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
         throw new Error("Scan finished but no files were analyzed.");
       }
 
-      const report = mapApiResponse(normalized, repoUrl);
+      const report = mapApiResponse(normalized, repoUrl, scanId);
 
       // Store report
       setCurrentReport(report);

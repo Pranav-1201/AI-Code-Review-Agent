@@ -32,6 +32,7 @@ from backend.app.services.scan_manager import (
     create_scan,
     update_scan,
     complete_scan,
+    get_file_code,
     get_scan,
     list_scans,
     recover_interrupted_scans,
@@ -45,7 +46,7 @@ from backend.app.services.repo_analyzer import (
     describe_unsupported,
     UnsupportedRepositoryError,
 )
-from backend.app.services import incremental
+from backend.app.services import cache_manager, incremental
 from backend.database.review_repository import record_feedback, get_precision_estimate
 
 # Real job queue (Phase 6 / Chunk 5). run_scan_task.delay() enqueues a scan onto
@@ -305,6 +306,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str):
             incremental.CACHE_DIR,
             keep=os.path.basename(repo_dir),
         )
+        disk_guard.evict_files(cache_manager.CACHE_DIR)
     except Exception as e:
         logger.warning("cache eviction failed, continuing with the scan: %s", e)
 
@@ -447,6 +449,18 @@ def scan_status(scan_id: str):
         raise HTTPException(status_code=404, detail="Scan not found.")
 
     return scan
+
+
+# One file's code. The report leaves it out, because it is most of the size and
+# the page shows one file at a time. The path is looked up in the scan's stored
+# rows; it is never opened on disk.
+
+@app.get("/scan/{scan_id}/file")
+def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
+    code = get_file_code(scan_id, path)
+    if code is None:
+        raise HTTPException(status_code=404, detail="File not found in this scan.")
+    return code
 
 
 # Live Scan Progress via Server-Sent Events (Chunk 6 / Item E)

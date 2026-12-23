@@ -98,6 +98,10 @@ export interface WireFile {
   /** Validated field by field in normalizeRefactorChanges. */
   refactor_changes?: unknown;
 
+  /** The four code fields are not here; ask GET /scan/{id}/file for them. */
+  code_on_demand?: boolean;
+  suggested_edit_count?: number;
+
   language?: string;
   lang?: string;
   duplicates?: WireDuplicate[];
@@ -112,6 +116,11 @@ export interface WireFile {
   file_role?: FileAnalysis["fileRole"];
   fileRole?: FileAnalysis["fileRole"];
 }
+
+/** GET /scan/{id}/file. */
+export type WireFileCode = Pick<
+  WireFile, "original_code" | "improved_code" | "patch" | "refactor_changes"
+>;
 
 export interface WireDependency {
   name?: string;
