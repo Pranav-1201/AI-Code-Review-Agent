@@ -1,3 +1,4 @@
+import { myScanIds, rememberScan } from "./my-scans";
 import type { WireReport, WireFile, WireFileCode, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
@@ -99,12 +100,22 @@ export async function startScan(repoUrl: string, commit?: string): Promise<strin
     throw new Error("Backend did not return a scan_id. Check your /scan endpoint response shape.");
   }
 
+  rememberScan(data.scan_id);
   return data.scan_id;
 }
 
+/** The server answered with an error. `status` is the HTTP code. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 // Poll Scan Progress (with per-request timeout)
-export async function getScanStatus(scanId: string): Promise<WireScanStatus> {
+export async function getScanStatus(scanId: string, signal?: AbortSignal): Promise<WireScanStatus> {
   const controller = new AbortController();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener("abort", () => controller.abort(), { once: true });
   const timeoutId = setTimeout(() => controller.abort(), POLL_REQUEST_TIMEOUT_MS);
 
   let response: Response;
@@ -128,7 +139,7 @@ export async function getScanStatus(scanId: string): Promise<WireScanStatus> {
 
   if (!response.ok) {
     const reason = await extractErrorMessage(response);
-    throw new Error(`Failed to get scan status: ${reason}`);
+    throw new ApiError(`Failed to get scan status: ${reason}`, response.status);
   }
 
   return response.json();
@@ -148,15 +159,15 @@ function scanClock() {
 
 const timedOut = () => new Error(`Scan timed out after ${SCAN_TIMEOUT_MS / 60_000} minutes`);
 
-// Poll a scan to completion. Shared by the SSE fallback and the legacy
-// startAndPollScan wrapper.
+// Poll a scan to completion, where a stream is not available.
 async function pollScanResult(
   scanId: string,
   onProgress?: (status: WireScanStatus) => void,
-  clock = scanClock()
+  clock = scanClock(),
+  signal?: AbortSignal,
 ) {
   while (true) {
-    const status = await getScanStatus(scanId);
+    const status = await getScanStatus(scanId, signal);
     clock.see(status);
     if (clock.remaining() <= 0 && status.status !== "complete" && status.status !== "error") {
       throw timedOut();
@@ -174,16 +185,6 @@ async function pollScanResult(
   }
 }
 
-// Start Scan AND Wait Until Complete via polling. Kept for backward
-// compatibility and used as the SSE fallback path below.
-export async function startAndPollScan(
-  repoPath: string,
-  onProgress?: (status: WireScanStatus) => void
-) {
-  const scanId = await startScan(repoPath);
-  return pollScanResult(scanId, onProgress);
-}
-
 // Subscribe to a scan over Server-Sent Events (Item E). One long-lived
 // connection replaces 2s polling. On ANY failure — no EventSource in the
 // runtime, a proxy that strips the stream, or a backend without the endpoint
@@ -192,13 +193,14 @@ export async function startAndPollScan(
 // getScanStatus returns, so downstream handling is identical.
 function streamScanResult(
   scanId: string,
-  onProgress?: (status: WireScanStatus) => void
+  onProgress?: (status: WireScanStatus) => void,
+  signal?: AbortSignal,
 ): Promise<ScanResult> {
   const clock = scanClock();
 
   // No EventSource (very old runtime / SSR) → poll.
   if (typeof EventSource === "undefined") {
-    return pollScanResult(scanId, onProgress, clock);
+    return pollScanResult(scanId, onProgress, clock, signal);
   }
 
   return new Promise((resolve, reject) => {
@@ -219,6 +221,7 @@ function streamScanResult(
       es.close();
       fn();
     };
+    signal?.addEventListener("abort", () => settle(() => {}), { once: true });
 
     es.onmessage = (evt: MessageEvent) => {
       let status: WireScanStatus;
@@ -251,19 +254,44 @@ function streamScanResult(
       // idempotent, it just reads state. A benign post-close error that fires
       // after a terminal frame is ignored because `settled` is already true.
       if (waiting) clock.see({ status: "queued", progress: 0 });
-      settle(() => pollScanResult(scanId, onProgress, clock).then(resolve, reject));
+      settle(() => pollScanResult(scanId, onProgress, clock, signal).then(resolve, reject));
     };
   });
 }
 
-// Start Scan AND stream progress to completion (SSE, with polling fallback).
-export async function startAndStreamScan(
-  repoPath: string,
-  onProgress?: (status: WireScanStatus) => void,
-  commit?: string
-) {
-  const scanId = await startScan(repoPath, commit);
-  return { scanId, result: await streamScanResult(scanId, onProgress) };
+/**
+ * Follow a scan until it finishes or fails, and return its last state.
+ *
+ * Over Server-Sent Events, or by polling where a stream is not available.
+ * Losing the connection is not the end of a scan, so both paths read the same
+ * state again. Aborting closes the stream and leaves the promise pending: the
+ * page that asked is gone.
+ */
+export function watchScan(
+  scanId: string,
+  onProgress: (status: WireScanStatus) => void,
+  signal: AbortSignal,
+): Promise<WireScanStatus> {
+  let last: WireScanStatus | undefined;
+  return streamScanResult(scanId, (status) => {
+    last = status;
+    onProgress(status);
+  }, signal).then(
+    () => last!,
+    (err) => {
+      if (last?.status === "error") return last;
+      throw err;
+    },
+  );
+}
+
+/** The id of the newest report of "host/owner/name", or null without one. */
+export async function getLatestScan(address: string, signal?: AbortSignal): Promise<string | null> {
+  const path = address.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(`${API_BASE}/repo/${path}`, { headers: apiHeaders(), signal });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
+  return (await response.json()).scan_id;
 }
 
 // One file's source and suggested edits. The report leaves them out.
@@ -276,11 +304,10 @@ export async function getFileCode(scanId: string, path: string, signal?: AbortSi
   return response.json();
 }
 
-// List past completed scans (persisted history — survives a page reload).
-// Returns the raw backend rows: { id, repo, timestamp, health_score,
-// files_analyzed, issues_found }. Callers map these to ScanHistoryItem.
-export async function listScans(): Promise<WireScanRow[]> {
-  const response = await fetch(`${API_BASE}/scans`, { headers: apiHeaders() });
+// The scans this browser started, newest first, in every state.
+export async function listScans(ids = myScanIds()): Promise<WireScanRow[]> {
+  if (ids.length === 0) return [];
+  const response = await fetch(`${API_BASE}/scans?ids=${ids.join(",")}`, { headers: apiHeaders() });
 
   if (!response.ok) {
     throw new Error(`Failed to list scans: ${await extractErrorMessage(response)}`);

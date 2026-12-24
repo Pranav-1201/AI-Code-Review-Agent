@@ -5,8 +5,8 @@
 #
 # Two unbounded growth paths existed before this module:
 #
-#   1. CLONE_CACHE (main.py) keeps a persistent FULL clone per distinct
-#      repo_url — deliberately not shallow, because a re-scan diffs history —
+#   1. CLONE_CACHE (main.py) keeps a persistent clone per distinct
+#      repo_url, with its whole history, because a re-scan diffs against it,
 #      and incremental.CACHE_DIR keeps a parallel per-repo prior. Neither was
 #      ever evicted. A long-lived worker scanning many repos fills the volume.
 #
@@ -22,6 +22,7 @@
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -283,8 +284,13 @@ def evict_files(directory, max_mb=None):
 # because by then the disk has already absorbed the whole repository — that
 # bounds the cache, not the peak.
 
+# blob:none leaves out the contents of old file versions and keeps every commit,
+# which a re-scan needs to find what changed. For django that is 86 MB in 15 s
+# where a whole clone is 285 MB in 22 s. git downloads a missing content when a
+# checkout needs it, so a checkout runs under the same limits as a clone. A
+# host that does not know the filter sends everything.
 GIT_CLONE_BASE = [*GIT, "-c", "http.postBuffer=524288000", "clone",
-                  "--single-branch"]
+                  "--single-branch", "--filter=blob:none"]
 
 
 class RepoTooLargeError(RuntimeError):
@@ -353,11 +359,24 @@ def fetch_with_limit(repo_dir, *refspecs, max_mb=None, timeout=180, poll_seconds
         repo_dir, max_mb, timeout, poll_seconds)
 
 
-def reset_with_limit(repo_dir, ref, max_mb=None, timeout=60, poll_seconds=2.0):
-    """`git reset --hard`, under the same cap: a small, well compressed fetch
-    can unpack into a very large tree."""
+def reset_with_limit(repo_dir, ref, max_mb=None, timeout=180, poll_seconds=2.0):
+    """`git reset --hard`, under the same cap. It downloads the contents the
+    clone lacks, and a small fetch can unpack into a very large tree."""
     _run_watched([*GIT, "-C", repo_dir, "reset", "--hard", "--quiet", ref],
                  repo_dir, max_mb, timeout, poll_seconds)
+
+
+def _kill_tree(proc):
+    """Kill git and the processes it started. The download runs in one of
+    those, and would go on filling the disk after git itself is gone."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.kill()
 
 
 def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
@@ -368,7 +387,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
     # A file, not a pipe: nobody reads while git runs, and a full pipe would
     # stop git until the timeout.
     said = tempfile.TemporaryFile()
-    proc = subprocess.Popen(argv, env=git_env(), stderr=said)
+    proc = subprocess.Popen(argv, env=git_env(), stderr=said, start_new_session=True)
 
     breach = {"size": None}
     done = threading.Event()
@@ -378,7 +397,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
             size = dir_size_bytes(dest)
             if size > limit_bytes:
                 breach["size"] = size
-                proc.kill()
+                _kill_tree(proc)
                 return
 
     watcher = threading.Thread(target=_watch, daemon=True)
@@ -393,7 +412,7 @@ def _run_watched(argv, dest, max_mb, timeout, poll_seconds):
         # `finally` below stops the watchdog, so it would go on growing `dest`
         # completely unmonitored: precisely the failure this guard exists to
         # prevent. Kill it, then clear the partial tree.
-        proc.kill()
+        _kill_tree(proc)
         proc.wait()
         done.set()
         watcher.join(timeout=5)

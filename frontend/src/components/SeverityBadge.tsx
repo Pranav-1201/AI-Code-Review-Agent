@@ -18,7 +18,7 @@ const severityConfig: Record<Severity, string> = {
 
 export function SeverityBadge({ severity, className }: SeverityBadgeProps) {
   return (
-    <Badge variant="outline" className={cn(severityConfig[severity], "text-xs", className)}>
+    <Badge variant="outline" className={cn("min-w-[4.5rem] justify-center text-xs", severityConfig[severity], className)}>
       {severity}
     </Badge>
   );

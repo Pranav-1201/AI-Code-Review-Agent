@@ -4,8 +4,8 @@ Scan-history list (Fix K).
 The frontend Scan History page must survive a page reload, so history is read
 from the persisted scan store instead of browser memory. These tests pin:
 (1) list_scans extracts health/files/issues from the stored result payload,
-(2) it returns only COMPLETED scans, newest-first, (3) it honours the limit,
-and (4) the GET /scans endpoint exposes it.
+(2) it returns the scans asked for, newest first, and (3) GET /scans exposes it.
+Which scans a caller may see is in test_scan_expiry.py.
 """
 
 import os
@@ -40,7 +40,7 @@ def test_list_scans_extracts_summary_fields(monkeypatch):
     sid = _complete("https://github.com/acme/webapp", health=73, files=12,
                     issues_per_file=[3, 4, 0])  # 7 issues across files
 
-    rows = sm.list_scans()
+    rows = sm.list_scans([sid])
     assert len(rows) == 1
     row = rows[0]
     assert row["id"] == sid
@@ -58,11 +58,11 @@ def test_list_scans_newest_first(monkeypatch):
     time.sleep(0.01)  # guarantee a distinct created_at even on a coarse clock
     second = _complete("repo-new", 90, 2, [0, 0])
 
-    ids = [r["id"] for r in sm.list_scans()]
+    ids = [r["id"] for r in sm.list_scans([first, second])]
     assert ids == [second, first]  # created_at DESC
 
 
-def test_list_scans_omits_non_complete(monkeypatch):
+def test_list_scans_names_the_state_of_each(monkeypatch):
     _fresh_db(monkeypatch)
 
     done = _complete("done", 80, 3, [1])
@@ -73,18 +73,8 @@ def test_list_scans_omits_non_complete(monkeypatch):
     failed = sm.create_scan("failed")
     sm.complete_scan(failed, {"error": "clone failed"})
 
-    ids = [r["id"] for r in sm.list_scans()]
-    assert ids == [done]
-
-
-def test_list_scans_honours_limit(monkeypatch):
-    _fresh_db(monkeypatch)
-
-    for i in range(5):
-        _complete(f"repo-{i}", 70, 1, [1])
-        time.sleep(0.005)
-
-    assert len(sm.list_scans(limit=3)) == 3
+    states = {r["id"]: r["status"] for r in sm.list_scans([done, inflight, failed])}
+    assert states == {done: "complete", inflight: "analyzing", failed: "error"}
 
 
 def test_list_scans_legacy_row_degrades_to_zeros(monkeypatch):
@@ -94,7 +84,7 @@ def test_list_scans_legacy_row_degrades_to_zeros(monkeypatch):
     sid = sm.create_scan("legacy")
     sm.complete_scan(sid, {"note": "no summary here"})
 
-    rows = sm.list_scans()
+    rows = sm.list_scans([sid])
     assert len(rows) == 1
     assert rows[0]["health_score"] == 0
     assert rows[0]["files_analyzed"] == 0
@@ -106,10 +96,10 @@ def test_scans_endpoint(monkeypatch):
     import main
 
     _fresh_db(monkeypatch)
-    _complete("https://github.com/acme/api", 88, 5, [2, 1])
+    sid = _complete("https://github.com/acme/api", 88, 5, [2, 1])
 
     with TestClient(main.app) as client:
-        resp = client.get("/scans")
+        resp = client.get("/scans", params={"ids": sid})
 
     assert resp.status_code == 200
     body = resp.json()

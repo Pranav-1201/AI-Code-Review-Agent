@@ -13,8 +13,8 @@ interface State {
 /**
  * Catches render-time throws below it and shows a recoverable fallback.
  *
- * Mounted INSIDE DashboardLayout, wrapping <Routes> — not at the root. That
- * placement is the point: at the root, one page's throw takes the sidebar and
+ * Mounted INSIDE Layout, wrapping <Routes> — not at the root. That
+ * placement is the point: at the root, one page's throw takes the
  * header with it and the user's only recourse is the browser back button. Here,
  * the chrome survives and the user can navigate away from the broken page.
  *
@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<Props, State> {
         </div>
 
         <p className="text-sm text-muted-foreground">
-          The rest of the app is still working — use the sidebar to go somewhere else,
+          The rest of the app is still working — use the links at the top to go somewhere else,
           or try rendering this page again.
         </p>
 

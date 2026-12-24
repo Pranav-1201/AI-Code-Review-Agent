@@ -94,6 +94,16 @@ def _compute_deterministic_probability(
 # Heuristic Analysis
 # ----------------------------------------------------------
 
+_NESTED_LOOPS = {
+    "why_it_matters": (
+        "The work grows with the product of the loop lengths, so it can be "
+        "fast on small input and slow on large input."),
+    "how_to_fix": (
+        "If the inner loop searches for a match, build a set or a dictionary "
+        "once and look it up. If both loops are short, leave it."),
+}
+
+
 def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", file_role: str = 'utility', cohesion: dict = None): # PHASE 1: file_role; PHASE 2: cohesion
     """
     Perform heuristic code analysis for structural issues.
@@ -120,13 +130,17 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
         issues.append({
             "type": "performance",
             "severity": "high",
-            "message": f"Deeply nested loops detected (depth {depth}) — high time complexity."
+            "line": complexity.get("loop_line", 0),
+            "message": f"Deeply nested loops detected (depth {depth}) — high time complexity.",
+            **_NESTED_LOOPS,
         })
     elif depth == 2:
         issues.append({
             "type": "performance",
             "severity": "medium",
-            "message": "Nested loop detected (depth 2) — possible performance bottleneck."
+            "line": complexity.get("loop_line", 0),
+            "message": "Nested loop detected (depth 2) — possible performance bottleneck.",
+            **_NESTED_LOOPS,
         })
 
     # --------------------------------------------------
@@ -140,10 +154,17 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
         issues.append({
             "type": "maintainability",
             "severity": "medium",
+            "line": complexity.get("complexity_line", 0),
             "message": (
-                f"High cyclomatic complexity ({cc}): high branching "
-                f"({condition_count} conditions) combined with deep nesting."
-            )
+                f"High cyclomatic complexity ({cc}): one function has many "
+                f"separate paths."
+            ),
+            "why_it_matters": (
+                "Each path needs its own test, and a change to one can break "
+                "another unnoticed."),
+            "how_to_fix": (
+                "Move separate steps into their own functions, and return early "
+                "instead of nesting conditions."),
         })
 
     # PHASE 2: cohesion-gated size check.
@@ -160,7 +181,11 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
             "type": "maintainability",
             "severity": "medium",
             "message": cohesion.get("flag_reason")
-                       or f"File is {line_count} lines long with low cohesion — consider splitting"
+                       or f"File is {line_count} lines long with low cohesion — consider splitting",
+            "why_it_matters": (
+                "Functions that share nothing are easier to find, test and "
+                "change in files of their own."),
+            "how_to_fix": "Group the functions that use each other, and move each group to its own module.",
         })
 
     # --------------------------------------------------
@@ -180,13 +205,12 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
             ".run(", "main(", "sys.exit(", "app.run(",
             "cli(", "click.command", "argparse"
         )
-        has_script_execution = any(
-            any(pat in l for pat in script_execution_patterns)
-            for l in lines
-            if l and not l.startswith(("def ", "class ", "#", "@", " ", "\t"))
-        )
+        script_line = next(
+            (number for number, l in enumerate(map(str.strip, code.split("\n")), 1)
+             if l and not l.startswith(("def ", "class ", "#", "@"))
+             and any(pat in l for pat in script_execution_patterns)), 0)
 
-        if has_script_execution and not has_main_guard:
+        if script_line and not has_main_guard:
             # PHASE 1: suppress top-level call heuristic for library contexts
             _LIBRARY_PATH_SEGMENTS = {'src', 'lib', 'library', 'libraries', 'vendor', 'pkg'}
             is_library_path = bool(
@@ -200,7 +224,10 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
                 issues.append({
                     "type": "style",
                     "severity": "low",
-                    "message": "Top-level function calls detected without if __name__ == '__main__' guard"
+                    "line": script_line,
+                    "message": "Top-level function calls detected without if __name__ == '__main__' guard",
+                    "why_it_matters": "Importing this file, as a test does, also runs the program.",
+                    "how_to_fix": "Put the call under `if __name__ == '__main__':`.",
                 })
 
     return issues
@@ -249,7 +276,7 @@ def _generate_explanation(
         responsibilities.append(f"Defines {len(functions)} function(s): {fn_list}{suffix}")
     if imports:
         responsibilities.append(
-            f"Imports {len(imports)} module(s), including: {', '.join(imports[:3])}."
+            f"Imports {len(imports)} module(s), including: {', '.join(f'`{i}`' for i in imports[:3])}."
         )
 
     # 2. Design Observations
@@ -449,12 +476,12 @@ def analyze_code(
     }
 
     if complexity_metrics:
-        comp_data["max_loop_depth"] = max(
-            fn.get("max_loop_depth", 0) for fn in complexity_metrics
-        )
-        comp_data["cyclomatic_complexity"] = max(
-            fn.get("cyclomatic_complexity", 1) for fn in complexity_metrics
-        )
+        deepest = max(complexity_metrics, key=lambda fn: fn.get("max_loop_depth", 0))
+        worst = max(complexity_metrics, key=lambda fn: fn.get("cyclomatic_complexity", 1))
+        comp_data["max_loop_depth"] = deepest.get("max_loop_depth", 0)
+        comp_data["loop_line"] = deepest.get("line", 0)
+        comp_data["cyclomatic_complexity"] = worst.get("cyclomatic_complexity", 1)
+        comp_data["complexity_line"] = worst.get("line", 0)
 
     # ------------------------------------------------------
     # STEP 3: Issue probability

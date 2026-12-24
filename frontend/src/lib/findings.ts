@@ -1,4 +1,5 @@
-import type { FileAnalysis, FileIssue, SecurityVulnerability, Severity } from "./types";
+import { sourceUrl } from "./source-links";
+import type { FileAnalysis, FileIssue, ScanReport, Severity } from "./types";
 
 /**
  * One finding, normalized for display.
@@ -19,6 +20,10 @@ export interface FindingView {
   fileName?: string;
   filePath?: string;
   line?: number;
+  /** In a test file. The health score does not count those. */
+  inTests?: boolean;
+  /** The line on the repository's host, at the scanned commit. */
+  sourceUrl?: string;
   whyItMatters?: string;
   howToFix?: string;
   confidence?: number;
@@ -30,7 +35,7 @@ export interface FindingView {
 /**
  * The shape the backend emitted before J2: "Line 42" or
  * "Line 481 indicates: Command Injection". 523 cached scans still contain it
- * and ScanHistory replays them, so it is filtered here rather than rendered.
+ * and the server still serves them, so it is filtered here rather than rendered.
  * A real snippet is line-numbered as "42: <code>" and never matches this.
  */
 const LEGACY_SNIPPET = /^Line \d+( indicates: .+)?$/;
@@ -42,25 +47,9 @@ function cleanSnippet(raw?: string): string | undefined {
   return raw;
 }
 
-export function fromSecurityVulnerability(v: SecurityVulnerability): FindingView {
-  return {
-    title: v.type,
-    detail: v.description,
-    severity: v.severity,
-    category: "security",
-    fileName: v.file ? v.file.split("/").pop() || v.file : undefined,
-    filePath: v.file,
-    line: v.line,
-    whyItMatters: v.why_it_matters,
-    // `recommendation` predates `how_to_fix`; reports in the wild carry either.
-    howToFix: v.how_to_fix ?? v.recommendation,
-    confidence: v.confidence,
-    trustBoundary: v.trust_boundary,
-    snippet: cleanSnippet(v.snippet),
-  };
-}
-
-export function fromFileIssue(i: FileIssue, file: FileAnalysis): FindingView {
+export function fromFileIssue(
+  i: FileIssue, file: FileAnalysis, report?: Pick<ScanReport, "repoUrl" | "commitSha">,
+): FindingView {
   return {
     title: i.message,
     severity: i.severity,
@@ -68,6 +57,8 @@ export function fromFileIssue(i: FileIssue, file: FileAnalysis): FindingView {
     fileName: file.name,
     filePath: file.path,
     line: i.line,
+    inTests: file.fileType === "test",
+    sourceUrl: report && sourceUrl(report.repoUrl, report.commitSha, file.path, i.line),
     whyItMatters: i.why_it_matters,
     howToFix: i.how_to_fix,
     confidence: i.confidence,

@@ -57,8 +57,6 @@ export interface FileAnalysis {
 
   cyclomaticComplexity: number;
   maxCyclomaticComplexity: number;
-  maxNestingDepth: number;
-  branches: number;
 
   /** Estimated time-complexity string (e.g. "O(n)"), from the backend. */
   complexity?: string;
@@ -83,8 +81,6 @@ export interface FileAnalysis {
   suggestedEditCount?: number;
 
   language: string;
-
-  duplicates?: { file: string; similarity: number }[];
 
   documentationCoverage: number;
 
@@ -166,6 +162,25 @@ export interface InsightFile {
   score?: number;
 }
 
+export interface ChangedFinding {
+  file: string;
+  line?: number | null;
+  type: string;
+  severity?: string;
+  message: string;
+}
+
+/** What changed since the previous scan. The lists are cut; the counts are not. */
+export interface ScanChanges {
+  previous: { commit_sha: string; scanned_at?: string; health_score?: number };
+  new: ChangedFinding[];
+  new_count: number;
+  gone: ChangedFinding[];
+  gone_count: number;
+  /** Why a difference may not be the repository's: "analyzer", "files". */
+  unreliable: string[];
+}
+
 export interface ScanReport {
 
   id: string;
@@ -232,28 +247,10 @@ export interface ScanReport {
 
   /* Duplicate detection results */
   duplicates?: { file1: string; file2: string; similarity: number; type?: string }[];
-}
+  duplicateCount?: number;
 
-export interface ScanHistoryItem {
+  /** A stored example. The server has no code for its files. */
+  example?: boolean;
 
-  id: string;
-
-  repoName: string;
-
-  repoUrl: string;
-
-  timestamp: string;
-
-  healthScore: number;
-
-  filesAnalyzed: number;
-
-  issuesFound: number;
-}
-
-export interface TestResult {
-  name: string;
-  status: "passed" | "failed" | "skipped";
-  duration: number;
-  module: string;
+  changes?: ScanChanges;
 }

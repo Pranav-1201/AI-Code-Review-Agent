@@ -1,46 +1,46 @@
 import { test, expect } from "@playwright/test";
-import { loadDemo, mockBackend, navigateTo } from "./fixtures";
+import { mockBackend } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await mockBackend(page);
 });
 
-test("the landing route renders", async ({ page }) => {
+test("a scan goes to its own address and shows the report", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Repository Scanner" })).toBeVisible();
+  await page.getByLabel("Repository address").fill("https://github.com/acme/widget");
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+
+  await expect(page).toHaveURL(/\/r\/e2e-scan-1$/);
+  await expect(page.getByRole("heading", { name: "acme/widget", level: 1 })).toBeVisible();
 });
 
-test("a scan runs and lands on the results route", async ({ page }) => {
-  await page.goto("/");
+test("every page has one heading, fits the screen and logs no error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
 
-  await page.getByPlaceholder("https://github.com/username/repository").fill(
-    "https://github.com/acme/widget"
-  );
-  await page.getByRole("button", { name: "Scan" }).click();
-
-  await expect(page).toHaveURL(/\/results$/, { timeout: 30_000 });
-});
-
-test("lazily-loaded routes resolve", async ({ page }) => {
-  // Each of these lives in its own chunk after the code-splitting change.
-  // Asserting the page's own heading is what proves the chunk arrived and
-  // rendered; asserting the error boundary is absent proves it did not arrive
-  // as a failed import.
-  const routes = [
-    { path: "/security", heading: "Security Vulnerability Report" },
-    { path: "/dependencies", heading: "Dependency Analysis" },
-    { path: "/visualizations", heading: "Visualization Dashboard" },
-  ];
-
-  // These pages early-return an empty state when no scan is loaded, and an
-  // empty state renders no heading — so without data the assertion below could
-  // not tell a missing chunk from a page with nothing to show.
-  await loadDemo(page);
-
-  for (const { path, heading } of routes) {
-    await navigateTo(page, path);
+  for (const path of ["/", "/scans", "/r/e2e-scan-1", "/example/click", "/example/nope", "/does-not-exist"]) {
+    await page.goto(path);
     await expect(page.getByTestId("route-fallback")).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    const overflow = await page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${path} overflows sideways`).toBeLessThanOrEqual(1);
   }
+  expect(errors).toEqual([]);
+});
+
+test("the links in the top bar are reachable at every width", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "My scans" }).click();
+  await expect(page).toHaveURL(/\/scans$/);
+  await expect(page.getByRole("link", { name: "My scans" })).toHaveAttribute("aria-current", "page");
+});
+
+test("the keyboard can skip the top bar", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
 });

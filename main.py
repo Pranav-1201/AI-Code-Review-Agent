@@ -6,6 +6,7 @@
 
 import sys
 import os
+import re
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -19,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -39,6 +40,7 @@ from backend.app.services.scan_manager import (
     complete_scan,
     get_file_code,
     get_scan,
+    latest_scan,
     list_scans,
     recover_interrupted_scans,
 )
@@ -58,6 +60,7 @@ from backend.database.review_repository import record_feedback, get_precision_es
 # scan_queue hands a scan to the Celery worker, or to a thread of this process
 # when no CELERY_BROKER_URL is configured.
 from backend.app.services import scan_queue
+from backend.app.services.badge import badge_svg
 from backend.app.services.celery_app import celery_app
 
 # Structured logging is configured before anything else so startup records
@@ -361,7 +364,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
             since_sha = prior.get("sha")
             prior_files = prior.get("files")
         else:
-            # First scan (or cache miss): full clone WITH history so future
+            # First scan (or cache miss): a clone WITH history so future
             # re-scans can diff. Not shallow (no --depth 1) for that reason.
             update_scan(scan_id, "cloning", 5, stage="cloning",
                         stage_detail="Cloning repository...")
@@ -392,6 +395,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
         incremental.save_prior(repo_url, new_sha, files_data)
 
         result["commit_sha"] = new_sha
+        result["analyzer_version"] = incremental.ANALYZER_VERSION
         result["scanned_at"] = datetime.now(timezone.utc).isoformat()
 
         complete_scan(scan_id, result)
@@ -537,6 +541,9 @@ def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
 # the same dict shape GET /scan/{id} returns, so the client handles both paths
 # identically.
 
+_SCAN_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_MAX_HISTORY = 100
+
 _SSE_POLL_INTERVAL = 0.5       # seconds between server-side store reads
 _SSE_HEARTBEAT_EVERY = 15.0    # seconds; comment ping keeps intermediaries open
 _SSE_MAX_DURATION = 15 * 60    # hard cap so a hung scan can't hold a socket open
@@ -623,8 +630,41 @@ async def scan_status_stream(scan_id: str, request: Request):
 # frontend history survives a page reload instead of living only in memory.
 
 @app.get("/scans")
-def scan_history(limit: int = Query(50, ge=1, le=100)):
-    return {"scans": list_scans(limit)}
+def scan_history(ids: str = Query("", max_length=_MAX_HISTORY * 37)):
+    """The scans whose ids the caller holds, comma-separated."""
+    wanted = [part for part in ids.split(",") if part]
+    if len(wanted) > _MAX_HISTORY or not all(_SCAN_ID.fullmatch(part) for part in wanted):
+        raise HTTPException(
+            status_code=422, detail=f"ids must be at most {_MAX_HISTORY} scan ids.")
+    return {"scans": list_scans(wanted)}
+
+
+def _latest(repository: str) -> Optional[dict]:
+    """The newest scan of 'host/owner/name', by the rules POST /scan has."""
+    try:
+        return latest_scan(api_guard.validate_repo_url(f"https://{repository}"))
+    except api_guard.RepoUrlError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@app.get("/repo/{repository:path}")
+def newest_report(repository: str):
+    scan = _latest(repository)
+    if scan is None:
+        raise HTTPException(status_code=404, detail="This repository has not been scanned.")
+    return {"scan_id": scan["id"], "repo": scan["repo"]}
+
+
+# Always an image for a valid address: a README must not show a broken one.
+
+@app.get("/badge/{repository:path}.svg")
+def badge(repository: str):
+    scan = _latest(repository)
+    return Response(
+        badge_svg(scan["health_score"] if scan else None),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 # ----------------------------------------------------------

@@ -41,6 +41,7 @@ def origin(tmp_path, monkeypatch):
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(repo, "config", "uploadpack.allowFilter", "true")
 
     def commit(name, body):
         (repo / name).write_text(body, encoding="utf-8")
@@ -92,11 +93,25 @@ def test_any_commit_can_be_scanned_and_the_next_scan_is_the_branch_again(origin)
         assert files == expected
 
 
-def test_a_commit_that_no_branch_or_tag_has_is_refused(origin):
+def test_a_clone_has_the_whole_history_without_the_old_contents(origin, tmp_path):
+    scan, old, _new, side, *_ = origin
+    scan()
+    clone = next((tmp_path / "clones").iterdir())
+    assert _git(clone, "cat-file", "-t", old) == "commit"
+    assert _git(clone, "config", "remote.origin.partialclonefilter") == "blob:none"
+    # The commit of another branch brings a file the clone has never had.
+    assert scan(side)[1] == ["old.py", "side.py"]
+
+
+def test_a_commit_that_no_branch_or_tag_has_is_refused(origin, tmp_path):
     scan, _old, new, _side, fork, repo = origin
     assert _git(repo, "cat-file", "-t", fork) == "commit"
     assert scan(fork, fails=True) == "commit_not_found"
     assert scan("1" * 40, fails=True) == "commit_not_found"
+    # Refused without being downloaded: that would be outside the size limit.
+    clone = next((tmp_path / "clones").iterdir())
+    with pytest.raises(subprocess.CalledProcessError):
+        git_client.run_git(str(clone), "cat-file", "-e", fork, timeout=20)
     assert scan()[0]["commit_sha"] == new       # the clone still works
     _git(repo, "tag", "v1", fork)
     assert scan(fork)[1] == ["fork.py", "old.py"]
@@ -124,6 +139,28 @@ def test_a_checkout_that_unpacks_past_the_limit_is_refused(origin, monkeypatch, 
     monkeypatch.setenv("MAX_REPO_MB", "2")
     assert scan(sha, fails=True) == "repo_too_large"
     assert not clone.exists()
+
+
+def test_the_next_scan_says_what_is_new_and_does_not_guess_the_line(origin):
+    """A second call above the first moves it. Neither line is known to be new."""
+    scan, *_, repo = origin
+    call = "def run_{0}(name):\n    os.system('ls ' + name)\n"
+
+    def push(text):
+        (repo / "tool.py").write_text("import os\n" + text, encoding="utf-8")
+        _git(repo, "add", "tool.py")
+        _git(repo, "commit", "-q", "-m", "tool")
+
+    def new_security():
+        changes = scan()[0]["changes"]
+        assert (changes["gone_count"], changes["unreliable"]) == (0, [])
+        return [(f["file"], f["line"]) for f in changes["new"] if f["type"] == "security"]
+
+    assert "changes" not in scan()[0]
+    push(call.format("a"))
+    assert new_security() == [("tool.py", 3)]
+    push(call.format("b") + call.format("a"))
+    assert new_security() == [("tool.py", None)]
 
 
 def test_only_a_full_sha_is_accepted_and_it_reaches_the_scan(monkeypatch):

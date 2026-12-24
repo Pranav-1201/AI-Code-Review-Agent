@@ -139,28 +139,28 @@ The system includes a **PR review engine** which can be extended to analyze pull
 
 ---
 
-## Interactive Dashboard
+## The Report
 
-The frontend provides an interactive dashboard with multiple analysis views.
+Every scan has an address of its own, `/r/<id>`, that works after a reload and
+for anyone you send it to. The page has five sections:
 
-Available pages include:
+* **Summary**: the health score with its four parts, what changed since the
+  previous scan, and where to start
+* **Findings**: every finding, grouped by kind, with a filter and a link to the
+  line at the scanned commit
+* **Files**: one file at a time, with its findings, code and suggested edits
+* **Dependencies**: versions and known vulnerabilities
+* **Structure**: the most complex files, the most imported modules, duplicates
 
-* Repository Scanner
-* Repository Overview
-* Scan Results
-* File Analysis
-* Security Report
-* Code Quality
-* Dependency Analysis
-* Duplicate Detection
-* AI Suggestions
-* Health Score
-* Issue Explorer
-* Visualizations
-* Scan History
-* Export Report
+A report can be printed or saved as JSON. `/repo/<host>/<path>` always opens the
+newest report of a repository, and a badge for the README shows its score:
 
-This allows developers to explore their repository from **multiple analytical perspectives**.
+```
+[![code health](https://<host>/api/badge/github.com/<owner>/<name>.svg)](https://<host>/repo/github.com/<owner>/<name>)
+```
+
+Two example reports of real scans, `/example/click` and `/example/express`, open
+without starting a scan.
 
 ---
 
@@ -169,7 +169,7 @@ This allows developers to explore their repository from **multiple analytical pe
 ```
 User
 ↓
-React Dashboard (Frontend)
+React Frontend
 ↓
 FastAPI Backend
 ↓
@@ -193,7 +193,7 @@ Repository Scanner
 ↓
 Repository Review Engine    (assembles the report)
 ↓
-Frontend Visualization
+Report page
 ```
 
 ---
@@ -338,10 +338,10 @@ http://localhost:5173
 
 # Using the System
 
-1. Open the dashboard in your browser
+1. Open the app in your browser
 2. Enter a GitHub repository URL
 3. Start a scan
-4. Explore the generated insights
+4. Read the report, or share its address
 
 The system will generate:
 
@@ -349,8 +349,7 @@ The system will generate:
 * security reports
 * dependency graphs
 * duplicate detection
-* AI suggestions
-* visualizations
+* suggested edits
 
 ---
 

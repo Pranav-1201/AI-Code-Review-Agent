@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROUTES } from "./routes";
+import { routeFor, ROUTES } from "./routes";
 
 /**
  * Caddy cannot import TypeScript, so the Caddyfile holds a hand-written mirror
@@ -44,11 +44,12 @@ function spaPathsFromCaddyfile(caddyfile: string): string[] {
 describe("Caddyfile / routes.ts agreement", () => {
   it("serves the SPA for exactly the paths routes.ts declares", () => {
     const caddyPaths = spaPathsFromCaddyfile(readRepoFile("Caddyfile"));
-    const appPaths = ROUTES.map((route) => route.path);
+    // "/r/:id" is "/r/*" to Caddy.
+    const appPaths = ROUTES.map((route) => route.path.replace(/:.*$/, "*"));
 
     // Sorted so the failure output is a readable diff rather than an ordering
     // argument — the Caddyfile groups paths for line length, routes.ts orders
-    // them for the sidebar, and neither order is wrong.
+    // them for the top bar, and neither order is wrong.
     expect([...caddyPaths].sort()).toEqual([...appPaths].sort());
   });
 
@@ -56,6 +57,15 @@ describe("Caddyfile / routes.ts agreement", () => {
     const caddyPaths = spaPathsFromCaddyfile(readRepoFile("Caddyfile"));
 
     expect(caddyPaths).toHaveLength(new Set(caddyPaths).size);
+  });
+});
+
+describe("routeFor", () => {
+  it.each([
+    ["/", "/"], ["/scans", "/scans"], ["/r/some-id", "/r/:id"], ["/repo/gitlab.com/a/b/c", "/repo/*"],
+    ["/r", undefined], ["/r/", undefined], ["/r/a/b", undefined], ["/scans/x", undefined], ["/nope", undefined],
+  ])("%s", (address, expected) => {
+    expect(routeFor(address)?.path).toBe(expected);
   });
 });
 

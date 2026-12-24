@@ -4,13 +4,37 @@
 short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
-**Last updated:** 2026-12-23 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-3/service-hardening`, local only,
+**Last updated:** 2026-12-24 · **Updated by:** Claude Opus 5.6 session
+`8e63d526` · **Branch at handover:** `phase-5/product-reshape`, local only,
 not pushed.
 
-**2026-12-23 — Phase 3 (Service hardening) is built and passes locally. CI has
-not seen it.** Decisions D40 to D43 have the reasons, `docs/FLOW.md` the new
-path of a scan.
+**2026-12-24 — Phase 5 (Product reshape) is built and passes locally. CI has not
+seen it.** Decisions D44 to D46 have the reasons, path 3 of `docs/FLOW.md` the way
+from an address to a report.
+
+- Fifteen pages became one report page at `/r/<id>` with five sections, plus the
+  scan form, `/scans`, `/repo/<host>/<path>` and two example reports.
+- Tallest section of click's report: 1,815 px on a desktop, 3,703 on a phone.
+- A README badge, and what changed since the previous scan.
+- Every finding about one place has its line and links to it on the host.
+- 34 frontend packages and 41 unused interface files are gone.
+- typer's report is 1,489 kB (it was 2,726): at most 200 duplicate pairs.
+- Clones leave out old file contents (D46).
+- **The example reports are files** in `frontend/public/examples/`. Make them
+  again after a change to the report's shape or a detector's wording.
+- CI's deploy job has new checks for the routes, the badge, the example and git in the image. They
+  have not run yet.
+
+Measured this session: pytest **756 passed / 8 skipped**, vitest **204 passed /
+20 files**, lint 0, `tsc -b` exit 0, Playwright **27 passed**, both benchmark
+gates pass with no threshold lowered.
+
+**Next:** push and open the pull request when Pranav says so, then Phase 6
+(phase order 1, 2, 3, 5, 6, 4, 7, 8).
+
+**2026-12-23 — Phase 3 (Service hardening) is merged** (pull request 6,
+`78df544`), with CI, Audit and the image publish green on `main`.
+Decisions D40 to D43 have the reasons, `docs/FLOW.md` the new path of a scan.
 
 - `POST /scan` answers in under 50 ms (measured without a broker; with one it
   only sends a message). Scans wait in a
@@ -28,20 +52,17 @@ path of a scan.
   Anyone who copies an old `scan_states.db` over should keep a second copy.
 - A failed scan says why in one sentence. `/settings` and the machine-learning
   code are gone. Every report names its commit.
-- Linux only, so first run in CI: the billiard pool with its time limit, the
+- Linux only, so tested in CI alone: the billiard pool with its time limit, the
   symlink test, and the `request_body` limit in the Caddyfile.
 - In a test that posts a scan, call `scan_queue.wait_idle()` before asserting.
 
-Measured this session: pytest **720 passed / 8 skipped**, vitest **200 passed / 23 files**, lint 0, `tsc` exit 0,
+Measured that session: pytest **720 passed / 8 skipped**, vitest **200 passed / 23 files**, lint 0, `tsc` exit 0,
 build clean, Playwright **26 passed**, both benchmark gates pass with no
 threshold lowered.
 
 **Pranav has to edit `.env.example`**, which an assistant may not open. Remove
 `ENABLE_CODEBERT` and `HUGGINGFACE_TOKEN` if they are there. The new variables
 are in the table in `DEPLOYMENT.md`; all have defaults.
-
-**Next:** push and open the pull request when Pranav says so, then Phase 5
-(phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-23 — Phase 2 (Truth) is merged** (pull request 5, `381a14c`), with CI,
 Audit and the image publish green on `main`. Decision D39 has the reasons,

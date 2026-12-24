@@ -96,7 +96,7 @@ export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: strin
     // latest release was not looked up compare as current.
     latestVersion: d.latest_version || d.latestVersion || "unknown",
     isOutdated: d.is_outdated ?? d.isOutdated ?? false,
-    riskLevel: mapSeverity(d.risk_level || d.riskLevel || "Low"),
+    riskLevel: toSeverity(d.risk_level || d.riskLevel || "Low"),
     vulnerabilities: normalizeVulnerabilities(d.vulnerabilities),
     // Default to "skipped", never "checked": a response without the field is
     // one we know nothing about, and guessing "checked" would present an
@@ -151,6 +151,8 @@ export function mapApiResponse(data: WireReport, repoUrl: string, scanId?: strin
     files: mappedFiles,
     dependencies,
     duplicates: backendDuplicates,
+    duplicateCount: data.duplicate_count ?? backendDuplicates.length,
+    changes: data.changes ?? undefined,
     // Module import graph from the backend (build_dependency_graph). Forwarded
     // so the Visualizations page can render it; absent on older responses.
     dependency_graph: data.dependency_graph || data.dependencyGraph || undefined,
@@ -179,7 +181,7 @@ function mapFile(f: WireFile): FileAnalysis {
 
     return {
       message,
-      severity: mapSeverity(i.severity || "Medium"),
+      severity: toSeverity(i.severity || "Medium"),
       category: mapCategory(i.type || i.category || ""),
       line: i.line || i.line_number,
       why_it_matters: i.why_it_matters,
@@ -205,7 +207,7 @@ function mapFile(f: WireFile): FileAnalysis {
     }
     return {
       type: s.type || s.name || "Vulnerability",
-      severity: mapSeverity(s.severity || "High"),
+      severity: toSeverity(s.severity || "High"),
       description: s.description || s.message || "",
       file: s.file || f.path || f.file_path || f.name || "",
       line: s.line || s.line_number,
@@ -241,8 +243,6 @@ function mapFile(f: WireFile): FileAnalysis {
     security,
     cyclomaticComplexity: f.cyclomatic_complexity || f.cyclomaticComplexity || 0,
     maxCyclomaticComplexity: f.max_cyclomatic_complexity || f.maxCyclomaticComplexity || 0,
-    maxNestingDepth: f.max_loop_depth || f.maxNestingDepth || 0,
-    branches: f.branches || 0,
     complexity: f.complexity || f.time_complexity || "O(1)",
     breakdown: f.breakdown,
     linesOfCode: f.lines_of_code || f.linesOfCode || f.lines || f.loc || 0,
@@ -253,10 +253,6 @@ function mapFile(f: WireFile): FileAnalysis {
     codeOnDemand: f.code_on_demand === true,
     suggestedEditCount: f.suggested_edit_count,
     language: f.language || f.lang || "unknown",
-    duplicates: (f.duplicates || []).map((d) => ({
-      file: d.file || d.file2 || d.path || "",
-      similarity: d.similarity || d.score || 0,
-    })),
     documentationCoverage: f.documentation_coverage || f.documentationCoverage || f.doc_coverage || 0,
     fileType,
     fileRole: f.file_role || f.fileRole || undefined,
@@ -342,7 +338,7 @@ function normalizeRefactorChanges(raw: unknown): RefactorChange[] {
   return changes;
 }
 
-function mapSeverity(s: string): Severity {
+export function toSeverity(s: string): Severity {
   const normalized = (s || "").toLowerCase();
   if (normalized.includes("critical")) return "Critical";
   if (normalized.includes("high")) return "High";
@@ -351,21 +347,4 @@ function mapSeverity(s: string): Severity {
   // of collapsing it to Low, so the UI can show realistic exploitability.
   if (normalized.includes("info")) return "Info";
   return "Low";
-}
-
-/**
- * Get a disambiguated display name for a file.
- * If basename is unique, return basename. Otherwise return parent/basename.
- */
-export function getDisplayName(file: FileAnalysis, allFiles: FileAnalysis[]): string {
-  const basename = file.name;
-  const duplicateNames = allFiles.filter((f) => f.name === basename);
-  if (duplicateNames.length <= 1) return basename;
-
-  // Show parent directory + basename
-  const parts = file.path.split("/");
-  if (parts.length >= 2) {
-    return parts.slice(-2).join("/");
-  }
-  return file.path;
 }

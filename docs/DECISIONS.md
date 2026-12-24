@@ -78,7 +78,7 @@ less private than one in a header.
 ---
 
 ### D6 — The clone cache keeps full history, not a shallow clone
-**Phase 6 / Chunk 5**
+**Phase 6 / Chunk 5** · D46 leaves out the contents of old file versions.
 
 **Why:** a re-scan diffs the previous SHA against the new HEAD and re-analyzes
 only changed files. `--depth 1` would make that impossible.
@@ -1251,3 +1251,56 @@ the Phase 3 scope.
   can hold a server path, goes to the log only.
 - **git runs with no stored credentials**, so a stranger's URL is never offered
   the machine owner's login.
+
+## D44 — One report page with an address, in place of fifteen pages
+
+**Date:** 2026-12-24 · **Decided by:** Claude Opus 5.6 session `8e63d526`, within
+the Phase 5 scope of the plan.
+
+**Decision.**
+
+- **The address holds everything**: scan, section, file, filters. The old pages
+  kept the report in memory, so a reload lost it and no link could be sent.
+- **A deleted report keeps its row**, up to 10,000 rows. Its address says what
+  the scan found and offers to scan the same commit again.
+- **`/repo/<host>/<path>` makes the newest report of a repository findable by its
+  name.** The badge needs that. A report's own address stays unguessable, and
+  only public repositories can be scanned.
+- **The badge and `/repo` use scans of the default branch only.** Anyone can ask
+  for an old commit, and its score would say nothing about today's code.
+- **The old paths have no redirect.** The site was never deployed.
+- **The examples are stored reports of real scans.** The invented demo is gone.
+- **No section of the example reports is taller than 6,000 px**, at three widths,
+  held by a browser test.
+
+**Accepted cost.** The examples age with the analyzer. Make them again when the
+report's shape or a detector's wording changes.
+
+## D45 — A finding is a place, and the score counts kinds
+
+**Date:** 2026-12-24 · **Decided by:** Claude Opus 5.6 session `8e63d526`.
+
+**Decision.** Each place a problem occurs is a finding with its line. Before,
+security findings with one text were merged per file, and only unused code had a
+line in the report. **The health score still counts the kinds of security
+problems per file**, so the change is not meant to move a score. Two were
+checked: click stayed at 78 and express at 79.
+
+**Why now.** A test on invented data passed while a real report had 35 findings
+and no line on any of them. It came out by reading click's report on the screen.
+
+## D46 — Clone the commits, download contents when a checkout needs them
+
+**Date:** 2026-12-24 · **Decided by:** Claude Opus 5.6 session `8e63d526`.
+
+**Decision.** `git clone --filter=blob:none`. Measured once on django: 14.6 s and
+86 MB, a full clone 22.4 s and 285 MB, `--depth 1` 13.6 s and 13 MB. On click it
+is 2.5 s against 1.8 s.
+
+**Why not shallow.** A re-scan needs the history (D6), and a chosen commit would
+need all of it downloaded after all.
+
+**The trap.** Any git command that reads an old content downloads it. Only
+`clone`, `fetch` and `reset` in `disk_guard` have the size and time limits.
+Every other command goes through `git_client.run_git_bytes`, which forbids a
+download, and comparing commits uses names only, with `--no-renames`.

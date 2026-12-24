@@ -2,7 +2,7 @@
 Incremental git-diff-aware re-analysis (Phase 6 / Chunk 5).
 
 Re-scanning a repo re-runs the full per-file structural + AI pass on every
-file even when only a handful changed. This module uses gitpython to find
+file even when only a handful changed. This module asks git
 what changed between the last-scanned commit and the current HEAD so the
 engine can re-analyze only the changed files and reuse prior results for the
 rest.
@@ -14,7 +14,7 @@ repo_analyzer.analyze_repository, because an unchanged file's verdict can
 depend on a file that did change.
 
 Everything here is best-effort: a missing gitpython, a non-git path, or a
-since-commit that isn't reachable (e.g. a shallow clone) makes the functions
+since-commit that the clone does not have makes the functions
 return a sentinel (None) so the caller falls back to a full analysis. That
 fallback is the caller's to log — it must never be silent.
 """
@@ -24,6 +24,7 @@ import json
 import hashlib
 from typing import Optional, Set, List, Dict
 
+from backend.app.git_client import run_git_bytes
 from backend.app.paths import cache_dir
 
 # Inside the per-file CacheManager store's directory.
@@ -33,7 +34,7 @@ CACHE_DIR = str(cache_dir() / "incremental")
 # Bump when a detector changes what it reports. A re-scan reuses the stored
 # result of every unchanged file, so without this a fixed false positive would
 # stay in the report until someone happened to edit that file.
-ANALYZER_VERSION = "p2.8"
+ANALYZER_VERSION = "p2.9"
 
 
 def _repo(repo_path: str):
@@ -63,26 +64,22 @@ def changed_files(repo_path: str, since_sha: str) -> Optional[Set[str]]:
     current tree the caller walks.
 
     Returns None when the diff cannot be computed (missing dep, not a repo,
-    unknown/unreachable since_sha, shallow clone) so the caller does a full
+    unknown since_sha) so the caller does a full
     analysis instead of silently under-analyzing.
     """
     if not since_sha:
         return None
     try:
-        with _repo(repo_path) as repo:
-            head = repo.head.commit
-            try:
-                base = repo.commit(since_sha)
-            except Exception:
-                return None  # since_sha not reachable in this clone -> full
-            changed: Set[str] = set()
-            for d in base.diff(head):
-                for p in (d.a_path, d.b_path):
-                    if p:
-                        changed.add(p.replace("\\", "/"))
-            return changed
+        # Without --no-renames git reads the contents of both files, and a clone
+        # does not have the old ones. Both names of a rename are in the list
+        # either way.
+        listed = run_git_bytes(repo_path, "diff-tree", "-r", "-z", "--name-only",
+                               "--no-renames", since_sha, "HEAD", timeout=60)
     except Exception:
-        return None
+        return None  # since_sha not in this clone, or not a repository
+    # Decoded as the walk over the checkout decodes names, or a changed file
+    # would not be recognised and would keep its old findings.
+    return {os.fsdecode(path) for path in listed.split(b"\0") if path}
 
 
 # ----------------------------------------------------------

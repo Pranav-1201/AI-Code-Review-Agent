@@ -246,6 +246,7 @@ def analyze(code: str, ext: str, role: str = "utility") -> Dict[str, List]:
 
         metrics.append({
             "function": name,
+            "line": fn.start_point[0] + 1,
             "cyclomatic_complexity": cc,
             "max_loop_depth": max_depth,
             "total_loops": total_loops,

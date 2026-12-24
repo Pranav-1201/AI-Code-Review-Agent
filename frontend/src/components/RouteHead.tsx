@@ -7,7 +7,7 @@ import { SITE_NAME, routeFor } from "@/lib/routes";
  * Applies the current route's metadata to the document head.
  *
  * Rendered once, inside <BrowserRouter>. The alternative — a useDocumentHead
- * call in each of the 15 pages — would mean 15 files to touch and 15 chances
+ * call in each page — would mean many files to touch and as many chances
  * to forget one, while the metadata already lives centrally in routes.ts.
  */
 

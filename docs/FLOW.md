@@ -3,8 +3,7 @@
 Bugs live in the gaps between files. This traces the real call path with real
 line numbers, so the gaps are visible.
 
-Path 1 names functions, not lines, since 2026-12-23. The line numbers in path 3
-are from commit `06de9fc`; search for the name if one has drifted.
+Path 1 names functions, not lines, since 2026-12-23. The same goes for the others.
 
 ---
 
@@ -151,7 +150,7 @@ Two routes, and the frontend uses both:
   15 minutes without an error frame, and the page goes on by polling.
 - `GET /scan/{id}` — polling fallback when SSE is unavailable.
 
-The report has no source code in it. The File Analysis page asks for one file at
+The report has no source code in it. The Files section asks for one file at
 a time with `GET /scan/{id}/file?path=`, which looks the path up in the scan's
 stored rows and never opens it on disk (`frontend/src/hooks/useFileCode.ts`).
 
@@ -196,24 +195,25 @@ connecting them.
 
 ---
 
-## Path 3 — layout and the sidebar (BUG-001 territory)
+## Path 3 — from an address to a report
 
 ```
-DashboardLayout.tsx
-└─ SidebarProvider                      ui/sidebar.tsx  (sets --sidebar-width)
-   ├─ AppSidebar                        <Sidebar collapsible="icon">
-   │  └─ desktop root: "hidden md:block"        ui/sidebar.tsx:182
-   │     ├─ gap div    w-[--sidebar-width]      :189
-   │     └─ fixed div  z-10 ... md:flex         :201
-   └─ div.flex-1
-      └─ header  sticky top-0 z-10
-         └─ SidebarTrigger → toggleSidebar()    :230
+/r/<id>                 pages/Report.tsx
+└─ useReport(id)        loading, scanning, ready, expired, failed, missing, unreachable
+   ├─ GET /scan/{id}    finished: the report. Not finished: follow the stream
+   └─ mapApiResponse    the only place that knows the backend's field names
+      └─ ReportView     ?view=summary|findings|files|dependencies|structure
 ```
 
-`useIsMobile()` (`hooks/use-mobile.tsx`) hardcodes `MOBILE_BREAKPOINT = 768`.
-Tailwind's `md` is also 768 — the `screens` override in `tailwind.config.ts` is
-scoped to `container` and does not change the breakpoints. Below 768 the sidebar
-is a Sheet; at or above it is the fixed desktop sidebar.
+The address is the only state: the open section, the open file and the filters
+are in its query, so reload, back and a shared link give the same page. `/r/<id>`
+exists as soon as `POST /scan` answers.
 
-This path is where BUG-001 lives and has not yet been root-caused. See
-`docs/bugs/BUG-001-sidebar-split-view.md` for what has already been ruled out.
+- `/repo/<host>/<path>` asks `GET /repo/{path}` for the newest finished scan of
+  the default branch, and goes to `/r/<id>`.
+- `/scans` asks `GET /scans?ids=` for the scans whose ids this browser kept
+  (`lib/my-scans.ts`). The server has no list per person.
+- `/example/<name>` reads a file in `public/examples/` and asks the API nothing.
+- `GET /badge/{path}.svg` is public: an image in a README cannot send a key.
+- A report that was deleted leaves its row, so its address offers to scan the
+  same commit again.

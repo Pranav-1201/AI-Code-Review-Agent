@@ -298,22 +298,22 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
 
     # --------------------------------------------------
     # Merge security issues (AI + static analyzer)
-    # Deduplicate by description
+    # One finding per place: the same text on two lines is two findings
     # --------------------------------------------------
 
-    seen_descriptions = set()
+    seen_places = set()
     merged_security = []
 
     for sec in (ai_security + security_issues):
         if isinstance(sec, dict):
-            desc = sec.get("description", "")
-            if desc not in seen_descriptions:
-                seen_descriptions.add(desc)
+            place = (sec.get("line", 0), sec.get("description", ""))
+            if place not in seen_places:
+                seen_places.add(place)
                 merged_security.append(sec)
         elif isinstance(sec, str):
             # Legacy format: plain string
-            if sec not in seen_descriptions:
-                seen_descriptions.add(sec)
+            if (0, sec) not in seen_places:
+                seen_places.add((0, sec))
                 merged_security.append({
                     "type": "Vulnerability",
                     "severity": "High",
@@ -344,7 +344,8 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
                 "why_it_matters": issue.get("why_it_matters", "Fixing this improves code quality and performance."),
                 "how_to_fix": issue.get("how_to_fix", "Refactor the flagged area."),
                 "snippet": issue.get("snippet", ""),
-                "confidence": issue.get("confidence", 0.75)
+                "confidence": issue.get("confidence", 0.75),
+                "line": issue.get("line", 0),
             })
         else:
             formatted_issues.append({
@@ -372,6 +373,7 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
             # PHASE 3: taint provenance (untrusted_input/operator_input/parameter/
             # internal/n-a) so the UI can explain WHY a sink is Critical vs Info.
             "trust_boundary": sec.get("trust_boundary", "n/a"),
+            "line": sec.get("line", 0),
         })
 
     # --------------------------------------------------
@@ -508,6 +510,11 @@ def analyze_single_file(file_data: Dict, refactor_engine: HeuristicRefactorEngin
 # security_risks and the issue-explorer copy consistent.
 # ==========================================================
 
+# A repository with much copied code has thousands of pairs, more than half of
+# its report. The report states the full number and lists the most similar.
+MAX_DUPLICATE_PAIRS = 200
+
+
 def _category_to_type(category: str) -> str:
     return {
         "code_exec": "Dangerous Function",
@@ -555,9 +562,10 @@ def apply_interprocedural_taint(results: List[Dict]) -> None:
             matched["confidence"] = max(matched.get("confidence", 0) or 0, f.confidence)
             if "call chain" not in old_desc:
                 matched["description"] = old_desc + note
-            # keep the issue-explorer copy (matched by original description) in sync
+            # keep the copy in `issues` in sync: same line, same original text
             for iss in issues:
                 if isinstance(iss, dict) and iss.get("type") == "security" \
+                        and iss.get("line") == f.line \
                         and iss.get("message") == old_desc:
                     iss["severity"] = "critical"
                     iss["trust_boundary"] = "untrusted_input"
@@ -587,6 +595,7 @@ def apply_interprocedural_taint(results: List[Dict]) -> None:
                 "how_to_fix": "Sanitise or parameterise the value at the entry point.",
                 "snippet": extract_snippet(finding_lines, f.line), "confidence": f.confidence,
                 "trust_boundary": "untrusted_input",
+                "line": f.line,
             })
 
 
@@ -745,7 +754,10 @@ def _aggregate_results(results: List[Dict], file_reports: List[Dict]) -> _Aggreg
 
         # Security issues: count only from production files
         if is_production:
-            security_issues += len(result.get("security_risks", []))
+            # The health score weighs the kinds of problems in a file. Ten calls
+            # of one kind are ten findings in the report and one in the score.
+            security_issues += len({
+                r.get("description") for r in result.get("security_risks", [])})
 
         all_issues.extend(i for i in issues if _is_real_issue(i))
 
@@ -965,28 +977,6 @@ def _build_insights(grouped_issues: List[Dict], prod_results: List[Dict],
     }
 
 
-def _attach_duplicates(file_reports: List[Dict], duplicates: List[Dict]) -> None:
-    """Write each file's duplicate partners onto its report row.
-
-    Matched on path first and file name second: the detector reports whichever
-    it has, and a bare name still has to find its row.
-    """
-    duplicate_map: Dict[str, List[Dict]] = {}
-    for dup in duplicates:
-        f1 = dup.get("file1", "")
-        f2 = dup.get("file2", "")
-        sim = dup.get("similarity", 100)
-
-        duplicate_map.setdefault(f1, []).append({"file": f2, "similarity": sim})
-        duplicate_map.setdefault(f2, []).append({"file": f1, "similarity": sim})
-
-    for report in file_reports:
-        fname = report.get("file_name", "")
-        fpath = report.get("file_path", "")
-        report["duplicates"] = (duplicate_map.get(fpath, [])
-                                or duplicate_map.get(fname, []))
-
-
 def _architecture_summary(results: List[Dict]) -> Tuple[Dict, Dict]:
     """PHASE 4: framework fingerprint + architecture smells.
 
@@ -1087,7 +1077,6 @@ class RepositoryReviewEngine:
             dependency_graph, repo_data)
         insights = _build_insights(grouped_issues, prod_results,
                                    most_central_file, most_reused_module)
-        _attach_duplicates(file_reports, duplicates)
         frameworks, architecture = _architecture_summary(results)
 
         summary = {
@@ -1124,7 +1113,8 @@ class RepositoryReviewEngine:
             "issues": grouped_issues,
             "dependencies": dependencies,
             "dependency_graph": dependency_graph,
-            "duplicates": duplicates,
+            "duplicates": sorted(duplicates, key=lambda d: -d.get("similarity", 0))[:MAX_DUPLICATE_PAIRS],
+            "duplicate_count": len(duplicates),
             "visualizations": visualizations,
             "insights": insights,
             "frameworks": frameworks,
