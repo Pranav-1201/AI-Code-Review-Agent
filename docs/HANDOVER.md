@@ -5,10 +5,29 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-24 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-6/design-system`, in a pull
-request to `main`.
+`8e63d526` · **Branch at handover:** `phase-4/accounts`, local only, not
+pushed.
 
-**2026-12-24 — Phase 6 (Design system) is built and passes locally.** Decisions D47
+**2026-12-24 — Phase 4 (Accounts) is built on `phase-4/accounts`, and not finished.**
+Decision D49 has the reasons. Sign-in with GitHub, sessions, own history, deletion of
+a scan and of the account, security events in the log, and no shared API key.
+
+Measured: pytest 785 passed / 8 skipped (one test was corrected after that run and
+passes with its file), vitest 244 passed, lint and `tsc -b` 0, Playwright 54 passed,
+and 5 more against the real API (`npm run test:e2e:accounts`).
+
+Still to do, in this order:
+
+1. `DEPLOYMENT.md` still describes `API_KEY` and `/config.js`. Replace that with
+   `PUBLIC_ORIGIN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and a section "Sign-in
+   with GitHub" (callback `<origin>/api/auth/callback`). Its curl example for a scan
+   needs `Origin` and `X-Requested-With`. Then `ARCHITECTURE.md` and `FLOW.md`.
+2. Plant a fault in the `Origin` check and in the owner filter, and see tests fail.
+3. The Caddyfile, compose and CI changes have not run: there is no Docker here. The
+   first CI run is their first test.
+4. Review the whole phase, then ask Pranav before the push.
+
+**2026-12-24 — Phase 6 (Design system) is merged** (pull request 8, `dc33953`). Decisions D47
 and D48 have the reasons. Pranav likes the colours and the type, and found the first
 version too full. The screens were made simpler (D48), and he accepted that version
 from its screenshots on 2026-12-24, which the plan makes a condition of the phase.
@@ -27,7 +46,7 @@ Measured this session: pytest **756 passed / 8 skipped**, vitest **259 passed /
 21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 
-**Next:** Phase 4, accounts (phase order 1, 2, 3, 5, 6, 4, 7, 8).
+**Next:** finish Phase 4, then 7 and 8 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-24 — Phase 5 (Product reshape) is merged** (pull request 7, `09098a5`),
 with CI and Audit green on `main`. Decisions D44 to D46 have the reasons, path 3
