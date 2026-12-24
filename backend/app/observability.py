@@ -79,6 +79,20 @@ def _log_format():
     return os.getenv("LOG_FORMAT", DEFAULT_LOG_FORMAT).strip().lower()
 
 
+class _NoQueryStrings(logging.Filter):
+    """uvicorn logs each address in full. The query of /auth/callback is a
+    sign-in code, so no query is logged."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, *rest = record.args
+            record.args = (client, method, str(path).partition("?")[0], *rest)
+        return True
+
+
+_no_query_strings = _NoQueryStrings()
+
+
 def configure_logging(force=False):
     """Attach one stderr handler to the root logger. Idempotent.
 
@@ -87,6 +101,7 @@ def configure_logging(force=False):
     purpose: uvicorn's and celery's records are exactly the ops signal a
     deployment needs, and they propagate to root.
     """
+    logging.getLogger("uvicorn.access").addFilter(_no_query_strings)
     root = logging.getLogger()
     existing = [h for h in root.handlers if getattr(h, "_etproject", False)]
 
@@ -139,6 +154,20 @@ def _traces_sample_rate():
         return 0.0
 
 
+def _without_secrets(event, hint=None):
+    """Drop what a sign-in puts in an address, a form or a cookie."""
+    request = event.get("request")
+    if request:
+        for part in ("query_string", "data", "cookies"):
+            request.pop(part, None)
+        request["url"] = str(request.get("url", "")).partition("?")[0]
+        headers = request.get("headers")
+        if isinstance(headers, dict):
+            request["headers"] = {name: value for name, value in headers.items()
+                                  if name.lower() not in ("cookie", "referer")}
+    return event
+
+
 def init_sentry():
     """Initialize Sentry if SENTRY_DSN is set. Returns whether it was.
 
@@ -164,5 +193,9 @@ def init_sentry():
             "SENTRY_ENVIRONMENT", DEFAULT_SENTRY_ENVIRONMENT
         ).strip() or DEFAULT_SENTRY_ENVIRONMENT,
         traces_sample_rate=_traces_sample_rate(),
+        before_send=_without_secrets,
+        before_send_transaction=_without_secrets,
+        # A stack frame of a sign-in holds its tokens.
+        include_local_variables=False,
     )
     return True

@@ -397,11 +397,10 @@ def test_github_webhook_route_is_removed(client):
     E: it fed diff text to ast.parse, which always failed silently). Until
     Phase G rebuilds PR review properly it is pure attack surface, so it is gone.
     """
-    c, _ = client
+    c, main = client
 
-    r = c.post("/github-webhook", json={"action": "opened"})
-
-    assert r.status_code == 404, r.text
+    assert "/github-webhook" not in {route.path for route in main.app.routes}
+    assert c.post("/github-webhook", json={"action": "opened"}).status_code == 401
 
 
 def _vite_config_text():

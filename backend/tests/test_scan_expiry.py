@@ -6,12 +6,12 @@ The row stays, so that an old link says what it was and offers a new scan.
 """
 
 import json
-import uuid
 
 from fastapi.testclient import TestClient
 
 import backend.app.services.scan_manager as sm
 import main
+from backend.app.services import accounts
 from backend.tests.test_scan_history import _fresh_db
 
 SHA = "a" * 40
@@ -101,19 +101,22 @@ def test_expired_rows_have_a_ceiling(monkeypatch):
     assert [sm.get_scan(i) is not None for i in ids] == [False, False, True, True, True]
 
 
-def test_history_is_the_scans_asked_for_and_no_others(monkeypatch):
+def test_history_is_the_callers_own_scans(monkeypatch):
     _fresh_db(monkeypatch)
     mine, theirs = _finish(), _finish("https://github.com/other/not-mine")
+    db = sm._get_connection()
+    sm._give(db, mine, "anon:a")
+    sm._give(db, theirs, "anon:b")
     with TestClient(main.app) as client:
         waiting = sm.create_scan("https://github.com/acme/b")
-        assert client.get("/scans").json() == {"scans": []}
-        body = client.get("/scans", params={"ids": f"{mine},{waiting},{uuid.uuid4()}"}).json()
+        sm._give(db, waiting, "anon:a")
+        # Holding an id is not enough: ids are in links that people share.
+        assert client.get("/scans", params={"ids": mine}).json() == {"scans": []}
+        client.cookies.set("session", accounts.create_session("anon:a"))
+        body = client.get("/scans").json()
         assert [row["id"] for row in body["scans"]] == [waiting, mine]
         assert "not-mine" not in json.dumps(body) and theirs not in json.dumps(body)
 
         running, done = body["scans"]
         assert done["status"] == "complete" and done["commit_sha"] == SHA
         assert done["expired"] is False and running["status"] == "queued"
-
-        for bad in ("not-an-id", mine + "'", ",".join(str(uuid.uuid4()) for _ in range(101))):
-            assert client.get("/scans", params={"ids": bad}).status_code == 422

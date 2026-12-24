@@ -5,7 +5,7 @@ The frontend Scan History page must survive a page reload, so history is read
 from the persisted scan store instead of browser memory. These tests pin:
 (1) list_scans extracts health/files/issues from the stored result payload,
 (2) it returns the scans asked for, newest first, and (3) GET /scans exposes it.
-Which scans a caller may see is in test_scan_expiry.py.
+Which scans a caller may see is in test_accounts.py.
 """
 
 import os
@@ -94,12 +94,14 @@ def test_list_scans_legacy_row_degrades_to_zeros(monkeypatch):
 def test_scans_endpoint(monkeypatch):
     from fastapi.testclient import TestClient
     import main
+    from backend.app.services import accounts
 
     _fresh_db(monkeypatch)
     sid = _complete("https://github.com/acme/api", 88, 5, [2, 1])
+    sm._give(sm._get_connection(), sid, "anon:a")
 
-    with TestClient(main.app) as client:
-        resp = client.get("/scans", params={"ids": sid})
+    with TestClient(main.app, cookies={"session": accounts.create_session("anon:a")}) as client:
+        resp = client.get("/scans")
 
     assert resp.status_code == 200
     body = resp.json()

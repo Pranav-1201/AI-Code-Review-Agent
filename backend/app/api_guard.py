@@ -15,6 +15,11 @@
 #                         header. If UNSET the API is open — local-dev mode.
 #                         /health reports which state is live, so an operator can
 #                         see at a glance that a deployment is unauthenticated.
+#   PUBLIC_ORIGIN         The address people open, for example
+#                         https://example.com. A request that changes something
+#                         must come from it, GitHub sends people back to it, and
+#                         with https the cookies are Secure. Default: this
+#                         machine only (LOCAL_ORIGINS).
 #   ALLOWED_ORIGINS       Comma-separated CORS origins. Default: local dev hosts.
 #   ALLOWED_GIT_HOSTS     Comma-separated hostnames that may be cloned.
 #                         Setting it REPLACES the defaults (an explicit
@@ -43,10 +48,17 @@ import os
 import re
 from urllib.parse import urlparse
 
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from backend.app import rate_limit_store
+from backend.app.observability import get_logger
+from backend.app.services import accounts
+
+security_log = get_logger("etproject.security")
 
 # Routes that must stay reachable without a key. Uptime monitors and container
 # healthchecks cannot send a secret, and the OpenAPI docs are harmless.
@@ -128,6 +140,120 @@ def api_key_ok(supplied) -> bool:
     # leaks key length and prefix through timing.
     import hmac
     return hmac.compare_digest(str(supplied), expected)
+
+
+# ----------------------------------------------------------
+# Sessions, and requests that change something
+# ----------------------------------------------------------
+
+LOCAL_ORIGINS = (
+    "http://localhost:8080",    # start.bat
+    "http://127.0.0.1:8080",
+    "http://localhost",         # docker compose without SITE_ADDRESS
+)
+_ORIGIN = re.compile(r"https?://[a-z0-9.-]+(:[0-9]+)?")
+
+# A page of another site cannot send this header without a CORS preflight,
+# and the preflight is refused.
+REQUEST_HEADER = "X-Requested-With"
+
+SESSION_COOKIE = "session"
+SIGN_IN_COOKIE = "sign-in"
+
+# Everything else needs a signed-in person, so a new route is closed until it
+# is listed here. A report is open to whoever has its link.
+_OPEN_PATHS = PUBLIC_PATHS | {"/scan", "/scans", "/feedback"}
+_OPEN_PREFIXES = ("/scan/", "/repo/", "/badge/", "/feedback/", "/auth/")
+
+
+def site_origins() -> tuple:
+    """The addresses of this site. Raises ValueError for a malformed setting."""
+    origin = os.getenv("PUBLIC_ORIGIN", "").strip().rstrip("/").lower()
+    if not origin:
+        return LOCAL_ORIGINS
+    if not _ORIGIN.fullmatch(origin):
+        raise ValueError(
+            "PUBLIC_ORIGIN must be the address of the site, for example "
+            f"https://example.com, not {origin!r}")
+    return (origin,)
+
+
+def _cookie_name(name: str) -> tuple:
+    """(name, secure). A browser refuses a __Host- cookie that another host or
+    an unencrypted page tries to set."""
+    secure = site_origins()[0].startswith("https://")
+    return (f"__Host-{name}" if secure else name), secure
+
+
+def cookie(request, name: str):
+    return request.cookies.get(_cookie_name(name)[0])
+
+
+def set_cookie(response, name: str, value: str, max_age: int) -> None:
+    full_name, secure = _cookie_name(name)
+    response.set_cookie(full_name, value, max_age=max_age, path="/",
+                        secure=secure, httponly=True, samesite="lax")
+
+
+def clear_cookie(response, name: str) -> None:
+    set_cookie(response, name, "", 0)
+
+
+def session_token(request):
+    return cookie(request, SESSION_COOKIE)
+
+
+def log_event(event: str, request, **fields) -> None:
+    """One line for a security event. Never pass a token, a code or a cookie."""
+    details = "".join(f" {name}={value!r}" for name, value in fields.items())
+    security_log.info("%s client=%r%s", event, client_identity(request), details)
+
+
+class SessionGuard:
+    """Finds the session of every request, and refuses what it may not do.
+
+    A middleware and not a dependency of each route, so that a new route is
+    protected without anybody remembering to.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        request = Request(scope)
+        token = session_token(request)
+        # The lookup can wait for the store's lock, so it leaves the event loop.
+        session = await run_in_threadpool(accounts.find_session, token) if token else None
+        request.state.session = session
+
+        refusal = self._refusal(request, token, session)
+        if refusal:
+            status, detail = refusal
+            return await JSONResponse(
+                status_code=status, content={"detail": detail})(scope, receive, send)
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _refusal(request, token, session):
+        if request.method == "OPTIONS":
+            return None
+        if request.method not in ("GET", "HEAD") and not (
+                request.headers.get("Origin", "").lower() in site_origins()
+                and request.headers.get(REQUEST_HEADER)):
+            log_event("cross_site_request", request, path=request.url.path)
+            return 403, "This request did not come from the site."
+
+        path = request.url.path
+        # A session that has ended is an error here. No session is a new visitor.
+        if path == "/scans" and token and session is None:
+            return 401, "Your session has ended."
+        if (path not in _OPEN_PATHS and not path.startswith(_OPEN_PREFIXES)
+                and (session is None or session.user_id is None)):
+            return 401, "Sign in first."
+        return None
 
 
 # ----------------------------------------------------------
@@ -319,6 +445,16 @@ def check_rate_limit(bucket: str, client: str):
     return rate_limit_store.consume(
         bucket, client, rate_limit_per_minute(), _RATE_WINDOW_SECONDS
     )
+
+
+def limit_rate(bucket: str, request) -> None:
+    """Answer 429 when this client has used up the bucket."""
+    retry_after = check_rate_limit(bucket, client_identity(request))
+    if retry_after is not None:
+        log_event("rate_limited", request, bucket=bucket)
+        raise HTTPException(
+            status_code=429, detail="Too many requests. Try again shortly.",
+            headers={"Retry-After": str(retry_after)})
 
 
 def client_identity(request) -> str:
