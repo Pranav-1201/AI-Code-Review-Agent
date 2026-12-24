@@ -23,7 +23,7 @@ version yet, and the plan makes his review a condition of the phase.
 - The name is still "AI Code Review". Phase 7 changes `SITE_NAME`; run
   `node scripts/brand.mjs` in `frontend/` after it.
 
-Measured this session: pytest **756 passed / 8 skipped**, vitest **255 passed /
+Measured this session: pytest **756 passed / 8 skipped**, vitest **259 passed /
 21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 

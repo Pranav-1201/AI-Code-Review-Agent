@@ -56,8 +56,8 @@ export function ReportView({ report }: { report: ScanReport }) {
           <h1 className="break-words text-3xl font-bold tracking-tight sm:text-4xl">{repoTitle(report.repoUrl)}</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {report.commitSha && <>Commit <code title={report.commitSha}>{report.commitSha.slice(0, 7)}</code>, </>}
-            scanned <time dateTime={report.timestamp} title={new Date(report.timestamp).toLocaleString()}>
-              {new Date(report.timestamp).toLocaleDateString(undefined, { dateStyle: "medium" })}
+            scanned <time dateTime={report.timestamp}>
+              {new Date(report.timestamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
             </time>
             {report.example && <span role="note">. Example report: the repository can have changed since.</span>}
           </p>

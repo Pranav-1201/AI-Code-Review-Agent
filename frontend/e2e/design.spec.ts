@@ -80,13 +80,15 @@ for (const theme of ["light", "dark"] as const) {
       await page.locator("details").evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
       // The menu of actions, and the first explanations.
       await page.locator("main button[aria-expanded=false]").evaluateAll((all) => all.slice(0, 6).forEach((b) => (b as HTMLElement).click()));
+      // The bar has colours of its own. A real click elsewhere would close it.
+      await page.getByRole("button", { name: /Colour theme/ }).evaluate((button) => (button as HTMLElement).click());
+      await expect(page.getByRole("radio", { name: "Dark" })).toBeVisible();
       expect(await page.evaluate(unreadable), path).toEqual([]);
     }
 
     await page.goto("/r/e2e-scan-1?view=files&file=src/app.py");
     await page.getByText("About this file").click();
     await page.getByText("Code and suggested edits").click();
-    await page.getByRole("button", { name: /Colour theme/ }).click();
     for (const tab of ["Original", "Suggested edits", "What changed"]) {
       await page.getByRole("tab", { name: tab }).click();
       const pane = page.getByRole("tabpanel", { name: tab });

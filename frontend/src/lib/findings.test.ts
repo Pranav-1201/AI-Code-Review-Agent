@@ -89,6 +89,8 @@ describe("shortTitle", () => {
     ["Dynamic argument to subprocess, no shell involved: check where the name comes from.", "Dynamic argument to subprocess, no shell involved"],
     // The name after the colon is the finding.
     ["Unused import: os.path", "Unused import: os.path"],
+    ["Unused import: numpy as np", "Unused import: numpy as np"],
+    ["Use of yaml.load() without a safe Loader detected, which may allow unsafe deserialization.", "Use of yaml.load() without a safe Loader detected"],
     ["Hardcoded value (key: a b c) found.", "Hardcoded value (key: a b c) found"],
   ])("%s", (whole, short) => { expect(shortTitle(whole)).toBe(short); });
 });

@@ -63,8 +63,8 @@ export default function MyScans() {
                 <span className="min-w-0">
                   <span className="block break-all font-semibold">{repoTitle(row.repo ?? "")}</span>
                   <span className="mt-1 block text-sm text-muted-foreground">
-                    {row.timestamp && `${new Date(row.timestamp).toLocaleDateString(undefined, { dateStyle: "medium" })}, `}
-                    {row.commit_sha && <span className="hidden sm:inline">commit <code>{row.commit_sha.slice(0, 7)}</code>, </span>}
+                    {row.timestamp && `${new Date(row.timestamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}, `}
+                    {row.commit_sha && <>commit <code>{row.commit_sha.slice(0, 7)}</code>, </>}
                     {describe(row)}
                   </span>
                 </span>

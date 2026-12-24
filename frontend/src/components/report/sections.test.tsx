@@ -107,8 +107,23 @@ describe("structure", () => {
 describe("dependencies", () => {
   it("does not say that nothing was found when nothing could be checked", () => {
     show(<DependenciesSection report={report({ dependencies: [{ name: "a", version: "unknown", vuln_lookup: "unreachable" }] })} />);
-    expect(screen.getByText("1 package. None could be fully checked.")).toBeInTheDocument();
-    expect(screen.queryByText(/No problem was found/)).toBeNull();
+    expect(screen.getByText("1 package. None could be checked for known vulnerabilities.")).toBeInTheDocument();
+    expect(screen.queryByText(/No known vulnerabilities/)).toBeNull();
+  });
+
+  it("calls a complete lookup complete, whether or not the versions were compared", () => {
+    // npm: the newest version is never looked up.
+    show(<DependenciesSection report={report({ dependencies: [
+      { name: "a", version: "1.0", latest_version: "unknown", vuln_lookup: "checked" },
+      { name: "b", version: "1.0", latest_version: "unknown", vuln_lookup: "checked" }] })} />);
+    expect(screen.getByText("No known vulnerabilities were found in 2 packages.")).toBeInTheDocument();
+  });
+
+  it("counts an outdated package whose lookup failed as not checked", () => {
+    show(<DependenciesSection report={report({ dependencies: [
+      { name: "a", version: "1.0", latest_version: "2.0", is_outdated: true, vuln_lookup: "unreachable" },
+      { name: "b", version: "1.0", latest_version: "1.0", vuln_lookup: "checked" }] })} />);
+    expect(screen.getByText("No known vulnerabilities were found in 2 packages. 1 could not be checked. 1 is outdated.")).toBeInTheDocument();
   });
 
   it("shows the packages with a problem, and folds the others", () => {
@@ -116,7 +131,7 @@ describe("dependencies", () => {
       { name: "bad", version: "1.0", latest_version: "1.0", vuln_lookup: "checked", vulnerabilities: [{ id: "CVE-1", severity: "High" }] },
       { name: "fine", version: "1.0", latest_version: "1.0", vuln_lookup: "checked" },
     ] })} />);
-    expect(screen.getByText("1 of 2 packages needs attention.")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 packages has known vulnerabilities.")).toBeInTheDocument();
     expect(screen.getByText("fine").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText("bad").closest("details")).toBeNull();
   });
@@ -127,7 +142,7 @@ describe("dependencies", () => {
       { name: "b", version: "1.0", latest_version: "unknown", vuln_lookup: "checked" },
       { name: "c", version: "1.0", latest_version: "1.0", vuln_lookup: "checked" },
     ] })} />);
-    expect(screen.getByText("No problem was found in 3 packages. 2 could not be fully checked.")).toBeInTheDocument();
+    expect(screen.getByText("No known vulnerabilities were found in 3 packages. 1 could not be checked.")).toBeInTheDocument();
     expect(screen.getByText(/1 up to date, 2 not compared/)).toBeInTheDocument();
     expect(screen.getByText("version not pinned")).toBeInTheDocument();
     expect(screen.getByText("not checked, no exact version")).toBeInTheDocument();

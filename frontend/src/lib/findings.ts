@@ -35,7 +35,7 @@ export interface FindingView {
 /**
  * The first statement of a message, for lists: "High cyclomatic complexity (19)".
  * It ends at a full stop, a colon or "which", outside brackets and quotes, when
- * a real clause follows. "Unused import: os" stays whole.
+ * a real clause follows. "Unused import: numpy as np" stays whole.
  */
 export function shortTitle(message: string): string {
   let depth = 0;
@@ -51,7 +51,7 @@ export function shortTitle(message: string): string {
     else if (")]}".includes(char)) depth--;
     else if (depth === 0 && i >= 12) {
       const end = /^(?:\. (?=[A-Z])|: | which )(.*)/s.exec(message.slice(i));
-      if (end && end[1].split(" ").length >= 3) return message.slice(0, i);
+      if (end && end[1].split(" ").length >= 4) return message.slice(0, i).replace(/,$/, "");
     }
   }
   return message.replace(/\.$/, "");

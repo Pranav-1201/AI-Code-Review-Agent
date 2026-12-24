@@ -29,8 +29,10 @@ export function DependenciesSection({ report }: { report: ScanReport }) {
   const problems = all.filter(isProblem);
   const others = all.filter((d) => !isProblem(d));
   const count = (test: (d: Dependency) => boolean) => all.filter(test).length;
-  // No problem found is not the same as checked and fine.
-  const unsure = others.filter((d) => d.vulnLookup !== "checked" || dependencyState(d) === "unknown").length;
+  const vulnerable = count((d) => d.vulnerabilities.length > 0);
+  const outdated = count((d) => d.isOutdated);
+  // Nothing found is not the same as checked and fine.
+  const unchecked = count((d) => d.vulnLookup !== "checked" && d.vulnerabilities.length === 0);
 
   return (
     <section className="space-y-6" aria-labelledby="dependencies-title">
@@ -40,18 +42,19 @@ export function DependenciesSection({ report }: { report: ScanReport }) {
       ) : (
         <>
           <p className="text-lg">
-            {problems.length > 0
-              ? `${problems.length} of ${plural(all.length, "package")} ${problems.length === 1 ? "needs" : "need"} attention.`
-              : unsure === all.length ? `${plural(all.length, "package")}. None could be fully checked.`
-              : `No problem was found in ${plural(all.length, "package")}.`}
-            {unsure > 0 && unsure < all.length && ` ${unsure} could not be fully checked.`}
+            {vulnerable > 0
+              ? `${vulnerable} of ${plural(all.length, "package")} ${vulnerable === 1 ? "has" : "have"} known vulnerabilities.`
+              : unchecked === all.length ? `${plural(all.length, "package")}. None could be checked for known vulnerabilities.`
+              : `No known vulnerabilities were found in ${plural(all.length, "package")}.`}
+            {unchecked > 0 && unchecked < all.length && ` ${unchecked} could not be checked.`}
+            {outdated > 0 && ` ${outdated} ${outdated === 1 ? "is" : "are"} outdated.`}
           </p>
           {problems.length > 0 && <Packages list={problems} />}
           {others.length > 0 && (
             <div className="border-t border-border">
               <Disclosure title={problems.length > 0 ? "The other packages" : "All packages"} hint={others.length}>
                 <p className="mb-4 text-sm text-muted-foreground">
-                  Of {plural(all.length, "package")}: {count((d) => d.vulnerabilities.length > 0)} with known vulnerabilities,{" "}
+                  Of {plural(all.length, "package")}: {vulnerable} with known vulnerabilities,{" "}
                   {count((d) => dependencyState(d) === "outdated")} outdated, {count((d) => dependencyState(d) === "current")} up to date,{" "}
                   {count((d) => dependencyState(d) === "unknown")} not compared because a version is not known.
                 </p>
@@ -83,7 +86,7 @@ function Packages({ list }: { list: Dependency[] }) {
             </div>
             {dep.vulnerabilities.length > 0 && (
               <details className="mt-2">
-                <summary className="min-h-6 cursor-pointer text-muted-foreground">Which ones</summary>
+                <summary className="min-h-6 cursor-pointer text-muted-foreground">Details</summary>
                 <ul className="mt-2 space-y-2">
                   {dep.vulnerabilities.map((v) => (
                     <li key={v.id} className="flex flex-wrap items-baseline gap-2 text-xs">
