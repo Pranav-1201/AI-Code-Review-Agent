@@ -5,13 +5,13 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-24 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-6/design-system`, local only,
-not pushed.
+`8e63d526` · **Branch at handover:** `phase-6/design-system`, in a pull
+request to `main`.
 
 **2026-12-24 — Phase 6 (Design system) is built and passes locally.** Decisions D47
 and D48 have the reasons. Pranav likes the colours and the type, and found the first
-version too full. The screens were made simpler (D48). He has not reviewed that
-version yet, and the plan makes his review a condition of the phase.
+version too full. The screens were made simpler (D48), and he accepted that version
+from its screenshots on 2026-12-24, which the plan makes a condition of the phase.
 
 - Two themes as tokens in `index.css`, fonts served from this site, a new icon.
 - Changing the theme spreads like ink from the button, without a new package.
@@ -27,8 +27,7 @@ Measured this session: pytest **756 passed / 8 skipped**, vitest **259 passed /
 21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 
-**Next:** Pranav's review of the screenshots, then push, pull request and merge
-when he says so. Then Phase 4 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
+**Next:** Phase 4, accounts (phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-24 — Phase 5 (Product reshape) is merged** (pull request 7, `09098a5`),
 with CI and Audit green on `main`. Decisions D44 to D46 have the reasons, path 3
