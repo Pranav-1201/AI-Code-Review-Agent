@@ -7,6 +7,19 @@
 # second place a hostname has to be kept in sync.
 # ==========================================================
 
+{
+	# There is no access log. An error, such as an API that is down, logs the
+	# address it was for, and the one GitHub sends people to holds a code.
+	log {
+		format filter {
+			request>uri query {
+				delete code
+				delete state
+			}
+		}
+	}
+}
+
 # SITE_ADDRESS unset -> ":80", i.e. plain HTTP on any machine, which is what
 # makes a first `docker compose up` on a laptop work at all. Set it to a real
 # hostname and Caddy performs ACME issuance automatically, with no other
@@ -15,12 +28,6 @@
 
 	# handle_path (not handle) STRIPS the /api prefix before proxying, so
 	# /api/scan/{id}/stream reaches the backend as /scan/{id}/stream.
-	#
-	# That is load-bearing beyond routing: api_guard.is_stream_path matches on
-	# the request path to allow the ?api_key= carve-out that EventSource needs
-	# (it cannot set headers). Without stripping, the backend would see
-	# /api/scan/{id}/stream, is_stream_path would not match, and SSE would fail
-	# with a 401 that looks like an auth bug rather than a routing bug.
 	handle_path /api/* {
 		# The API's own limit is the same (api_guard.MAX_BODY_BYTES). This one
 		# stops a large body before it crosses to the API.
@@ -80,26 +87,6 @@
 
 		# Do not advertise the server and version.
 		-Server
-	}
-
-	# Runtime configuration (D36). The published web image is public and so
-	# carries no API key; this renders config.js.template -- copied over
-	# /srv/config.js by frontend/Dockerfile -- from the web container's own
-	# API_KEY on each request, which is how the browser gets one. A plain path
-	# matcher is exact, so it cannot swallow any other URL.
-	#
-	# `mime` is required: the templates handler renders only HTML and plain
-	# text by default, and without it the placeholder is served literally.
-	# no-store because the value is per-deployment state, not an asset:
-	# rotating API_KEY must take effect on the next load, not after a cache
-	# expiry.
-	handle /config.js {
-		root * /srv
-		header Cache-Control "no-store"
-		templates {
-			mime text/javascript application/javascript
-		}
-		file_server
 	}
 
 	# The client-side routes, mirrored from frontend/src/lib/routes.ts.

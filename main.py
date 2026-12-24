@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import api_guard
 from backend.app import disk_guard
+from backend.app import github_oauth
 from backend.app import observability
 from backend.app import scan_deadline
 from backend.app.git_client import run_git
@@ -112,59 +113,21 @@ app = FastAPI(
 # ----------------------------------------------------------
 #
 # ORDER MATTERS. Starlette runs the LAST-added middleware outermost, so CORS is
-# registered after auth and the size limit on purpose: a 401 or a 413 still
-# comes back with CORS headers, which is what lets the browser surface the
-# reason instead of an opaque network error. The security headers go on last,
-# so that every response has them.
-
-
-@app.middleware("http")
-async def require_api_key(request: Request, call_next):
-    """Reject unauthenticated calls when API_KEY is configured.
-
-    Applied as middleware rather than a per-route dependency so a newly added
-    route is protected by default — the failure mode of the dependency approach
-    is a route that silently ships without one.
-
-    CORS preflight (OPTIONS) is exempt: the browser sends it without custom
-    headers by design, so requiring X-API-Key on it would break every
-    cross-origin call before the real request was ever made.
-
-    The SSE progress route additionally accepts ?api_key= because EventSource
-    cannot send headers — see api_guard.is_stream_path for the tradeoff.
-    """
-    path = request.url.path
-    supplied = request.headers.get("X-API-Key")
-    if not supplied and api_guard.is_stream_path(path):
-        supplied = request.query_params.get("api_key")
-
-    if (request.method != "OPTIONS"
-            and not api_guard.is_public_path(path)
-            and not api_guard.api_key_ok(supplied)):
-        return JSONResponse(
-            status_code=401,
-            content={"detail": "Missing or invalid API key."},
-        )
-    return await call_next(request)
-
+# registered after the session guard and the size limit on purpose: a 401 or a
+# 413 still has CORS headers. The security headers go on last, so that every
+# response has them.
 
 app.add_middleware(api_guard.SessionGuard)
 app.add_middleware(api_guard.BodySizeLimit)
 
-# Unlike the auth check above, this reads ALLOWED_ORIGINS exactly ONCE, at
-# import: CORSMiddleware wants a fixed origin list at construction time. Changing
-# the variable therefore needs a process restart, and monkeypatching it inside a
-# test has no effect on the live middleware (test api_guard.allowed_origins
-# directly instead).
+# For reading only. The site is on the API's own origin, and a change from any
+# other one is refused by SessionGuard. The list is read once, at import.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=api_guard.allowed_origins(),
-    # No cookie/session auth exists — the API key travels in a header — so
-    # credentials are off. The previous "*" + allow_credentials=True pairing is
-    # rejected by browsers anyway.
+    # The session cookie never answers a page of another origin.
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-API-Key"],
+    allow_methods=["GET"],
 )
 app.add_middleware(api_guard.SecurityHeaders)
 app.include_router(account_routes.router)
@@ -428,8 +391,8 @@ def health():
     """Component-level liveness for load balancers, compose and uptime monitors.
 
     Reports what is actually true rather than a bare 200: `queue` distinguishes
-    a real broker from the in-process eager fallback, and `auth` makes an
-    accidentally-unauthenticated deployment visible instead of silent.
+    a real broker from the in-process eager fallback, and `sign_in` says
+    whether the GitHub app's variables reached this process.
     """
     database = "ok"
     try:
@@ -444,7 +407,7 @@ def health():
         "version": app.version,
         "database": database,
         "queue": "eager" if celery_app.conf.task_always_eager else "broker",
-        "auth": "enabled" if api_guard.auth_enabled() else "disabled",
+        "sign_in": "on" if github_oauth.configured() else "off",
         # "in-process" on a multi-replica deployment means the limit is being
         # applied N times over. That is invisible without this field.
         "rate_limit": api_guard.rate_limit_backend(),

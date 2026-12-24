@@ -29,9 +29,15 @@ services:
       SCAN_DB_PATH: /data/scan_states.db
       # Phase A security controls. All read from the host env (or a .env file
       # beside this compose file) so no secret is committed; each falls back to
-      # the app default when unset — which for API_KEY means an OPEN API, fine
-      # for a local `compose up`, not for anything internet-facing.
-      API_KEY: ${API_KEY:-}
+      # the app default when unset.
+      #
+      # The address people open. Follows SITE_ADDRESS unless it is set, for
+      # example when SITE_ADDRESS names two hosts. A scan is refused when it does
+      # not match, so a wrong value shows at once.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-${SITE_ADDRESS:+https://${SITE_ADDRESS}}}
+      # Sign-in is off until both are set (DEPLOYMENT.md, "Sign-in with GitHub").
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       ALLOWED_GIT_HOSTS: ${ALLOWED_GIT_HOSTS:-}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
@@ -61,7 +67,7 @@ services:
     # service, one scan at a time: two scans of one repository would share its
     # clone directory. See DEPLOYMENT.md before scaling to replicas.
     command: celery -A backend.app.services.celery_app:celery_app worker --loglevel=info --concurrency=1
-    # No API_KEY / ALLOWED_ORIGINS / RATE_LIMIT_PER_MINUTE here on purpose: the
+    # No PUBLIC_ORIGIN / ALLOWED_ORIGINS / RATE_LIMIT_PER_MINUTE here on purpose: the
     # worker serves no HTTP surface, so those controls have nothing to guard.
     # URL validation happens at the API boundary before a job is ever enqueued.
     environment:

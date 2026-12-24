@@ -24,12 +24,8 @@ def _finish(repo=CLICK, score=80, commit=None, error=None):
 @pytest.fixture
 def client(monkeypatch):
     _fresh_db(monkeypatch)
-    monkeypatch.setenv("API_KEY", "k")
     with TestClient(main.app) as c:
         yield c
-
-
-KEY = {"X-API-Key": "k"}
 
 
 def test_the_newest_scan_of_the_default_branch(client):
@@ -39,21 +35,21 @@ def test_the_newest_scan_of_the_default_branch(client):
     _finish(error="clone failed")
     sm.create_scan(CLICK)                   # still waiting
 
-    body = client.get("/repo/github.com/pallets/click", headers=KEY).json()
+    body = client.get("/repo/github.com/pallets/click").json()
     assert body == {"scan_id": newest, "repo": CLICK}
     assert ">70/100<" in client.get("/badge/github.com/pallets/click.svg").text
 
 
 def test_names_are_matched_without_regard_to_case(client):
     newest = _finish()
-    body = client.get("/repo/github.com/Pallets/Click", headers=KEY).json()
+    body = client.get("/repo/github.com/Pallets/Click").json()
     assert body["scan_id"] == newest
 
 
 def test_a_nested_gitlab_group_has_both(client):
     scan_id = _finish("https://gitlab.com/group/sub/project", score=91)
     path = "gitlab.com/group/sub/project"
-    assert client.get(f"/repo/{path}", headers=KEY).json()["scan_id"] == scan_id
+    assert client.get(f"/repo/{path}").json()["scan_id"] == scan_id
     assert ">91/100<" in client.get(f"/badge/{path}.svg").text
 
 
@@ -63,14 +59,13 @@ def test_an_expired_report_still_has_its_badge(client):
     assert ">66/100<" in client.get("/badge/github.com/pallets/click.svg").text
 
 
-def test_the_badge_needs_no_key_and_may_be_cached(client):
+def test_the_badge_needs_no_session_and_may_be_cached(client):
     response = client.get("/badge/github.com/pallets/click.svg")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
     assert response.headers["Cache-Control"] == "public, max-age=3600"
     assert "not scanned" in response.text
-    # The rest stays behind the key.
-    assert client.get("/repo/github.com/pallets/click").status_code == 401
+    # A route that is not listed as open is closed.
     assert client.get("/badge").status_code == 401
 
 
@@ -79,11 +74,11 @@ def test_the_badge_needs_no_key_and_may_be_cached(client):
     "github.com/a/%2e%2e", "github.com/a/<script>"])
 def test_only_a_repository_address_is_answered(client, path):
     assert client.get(f"/badge/{path}.svg").status_code in (404, 422)
-    assert client.get(f"/repo/{path}", headers=KEY).status_code in (404, 422)
+    assert client.get(f"/repo/{path}").status_code in (404, 422)
 
 
 def test_an_unknown_repository_has_no_report(client):
-    assert client.get("/repo/github.com/pallets/flask", headers=KEY).status_code == 404
+    assert client.get("/repo/github.com/pallets/flask").status_code == 404
 
 
 def test_the_badge_is_an_image_that_reads_as_text():

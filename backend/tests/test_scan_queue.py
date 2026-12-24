@@ -29,7 +29,6 @@ def service(monkeypatch):
     from backend.app import api_guard
 
     _fresh_db(monkeypatch)
-    monkeypatch.delenv("API_KEY", raising=False)
     api_guard.reset_rate_limiter()
     release, ran, running, most = threading.Event(), [], [], []
 

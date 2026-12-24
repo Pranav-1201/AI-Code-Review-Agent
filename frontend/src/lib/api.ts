@@ -7,42 +7,10 @@ type ScanResult = WireReport | WireFile[];
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "/api")
   .replace(/\/+$/, "");
 
-// Sent as X-API-Key when the backend has API_KEY configured.
-//
-// CAVEAT, deliberately accepted: anything inlined into a static bundle is
-// readable by anyone who loads the page. This key raises the cost of drive-by
-// abuse of the expensive /scan route (which clones repositories); it is NOT a
-// per-user secret. Real multi-user auth needs a login + short-lived token flow
-// — roadmap item G. Leave VITE_API_KEY unset for local dev, where the backend
-// also leaves API_KEY unset and the API is open.
-//
-// Resolved at CALL time, from two sources in order (D36):
-//   1. window.__ACRA_CONFIG__.apiKey, set by /config.js. A deployed web
-//      container renders that file from its own API_KEY on each request
-//      (config.js.template + Caddy templates). This is how a published image,
-//      which is public and so can never carry a key, still sends one.
-//   2. import.meta.env.VITE_API_KEY, inlined at build time. Local development
-//      only: the static default public/config.js sets no key.
-// Call time rather than module load mirrors api_guard's env-at-call-time rule,
-// and is what lets tests change the key without re-importing this module.
-export function resolveApiKey(): string {
-  const runtime = window.__ACRA_CONFIG__?.apiKey;
-  if (typeof runtime === "string" && runtime !== "") return runtime;
-  return import.meta.env.VITE_API_KEY ?? "";
-}
-
 // Longer than the server's own limit for a scan (SCAN_TIMEOUT_SECONDS, default
 // 10 minutes), so the server's explanation arrives before this gives up.
 const SCAN_TIMEOUT_MS = 12 * 60 * 1000;
 const POLL_REQUEST_TIMEOUT_MS = 15_000;  // per-request timeout (15s)
-
-// Every request goes through this so a newly added call cannot forget the key.
-function apiHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
-  const key = resolveApiKey();
-  if (key) headers["X-API-Key"] = key;
-  return headers;
-}
 
 // A request that changes something. The server refuses one without this header,
 // which a page of another site cannot send.
@@ -51,7 +19,7 @@ async function change(method: "POST" | "DELETE", path: string, body?: unknown): 
   try {
     response = await fetch(API_BASE + path, {
       method,
-      headers: apiHeaders({ "X-Requested-With": "fetch", ...(body ? { "Content-Type": "application/json" } : {}) }),
+      headers: { "X-Requested-With": "fetch", ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -59,15 +27,6 @@ async function change(method: "POST" | "DELETE", path: string, body?: unknown): 
   }
   if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
   return response;
-}
-
-// EventSource cannot set headers, so the stream URL carries the key in the
-// query string — the one place the backend accepts it (api_guard.is_stream_path).
-// Exported for the tests in api.test.ts; not part of the page-facing API.
-export function streamUrl(scanId: string): string {
-  const base = `${API_BASE}/scan/${encodeURIComponent(scanId)}/stream`;
-  const key = resolveApiKey();
-  return key ? `${base}?api_key=${encodeURIComponent(key)}` : base;
 }
 
 // Helper: extract a readable error from a failed response
@@ -114,7 +73,6 @@ export async function getScanStatus(scanId: string, signal?: AbortSignal): Promi
 
   try {
     response = await fetch(`${API_BASE}/scan/${encodeURIComponent(scanId)}`, {
-      headers: apiHeaders(),
       signal: controller.signal,
     });
   } catch (err) {
@@ -196,7 +154,7 @@ function streamScanResult(
   }
 
   return new Promise((resolve, reject) => {
-    const es = new EventSource(streamUrl(scanId));
+    const es = new EventSource(`${API_BASE}/scan/${encodeURIComponent(scanId)}/stream`);
     let settled = false;
 
     // The server sends a frame only when something changes, so a scan can wait
@@ -280,7 +238,7 @@ export function watchScan(
 /** The id of the newest report of "host/owner/name", or null without one. */
 export async function getLatestScan(address: string, signal?: AbortSignal): Promise<string | null> {
   const path = address.split("/").map(encodeURIComponent).join("/");
-  const response = await fetch(`${API_BASE}/repo/${path}`, { headers: apiHeaders(), signal });
+  const response = await fetch(`${API_BASE}/repo/${path}`, { signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
   return (await response.json()).scan_id;
@@ -290,7 +248,7 @@ export async function getLatestScan(address: string, signal?: AbortSignal): Prom
 export async function getFileCode(scanId: string, path: string, signal?: AbortSignal): Promise<WireFileCode> {
   const response = await fetch(
     `${API_BASE}/scan/${encodeURIComponent(scanId)}/file?path=${encodeURIComponent(path)}`,
-    { headers: apiHeaders(), signal },
+    { signal },
   );
   if (!response.ok) throw new Error(await extractErrorMessage(response));
   return response.json();
@@ -298,7 +256,7 @@ export async function getFileCode(scanId: string, path: string, signal?: AbortSi
 
 /** Who is signed in, and whether this server offers it. */
 export async function getSession(): Promise<{ sign_in: boolean; user: { login: string } | null }> {
-  const response = await fetch(`${API_BASE}/auth/session`, { headers: apiHeaders() });
+  const response = await fetch(`${API_BASE}/auth/session`);
   if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
   return response.json();
 }
@@ -322,7 +280,7 @@ export async function deleteScan(scanId: string): Promise<void> {
 
 // The caller's own scans, newest first, in every state.
 export async function listScans(): Promise<WireScanRow[]> {
-  const response = await fetch(`${API_BASE}/scans`, { headers: apiHeaders() });
+  const response = await fetch(`${API_BASE}/scans`);
 
   if (!response.ok) {
     throw new ApiError(await extractErrorMessage(response), response.status);

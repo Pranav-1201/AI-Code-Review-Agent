@@ -49,17 +49,14 @@ def run_queue_after_post(c):
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    """TestClient on an isolated temp DB, with a clean rate-limit bucket.
-
-    Auth is DISABLED by default here (API_KEY unset) so each test opts in to the
-    behaviour it is asserting; tests that want auth set API_KEY themselves.
-    """
+    """TestClient on an isolated temp DB, with a clean rate-limit bucket."""
     from fastapi.testclient import TestClient
     import backend.database.connection as connection
     import main
     from backend.app import api_guard
 
-    monkeypatch.delenv("API_KEY", raising=False)
+    for name in ("PUBLIC_ORIGIN", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("RATE_LIMIT_PER_MINUTE", raising=False)
     # S10: the limiter now has a Redis backend. These tests assert the limiting
     # POLICY, not the store, so pin them to the in-process one — otherwise a
@@ -93,110 +90,6 @@ def no_clone(monkeypatch):
 
     monkeypatch.setattr(main, "run_scan_pipeline", fake_pipeline)
     return calls
-
-
-# ----------------------------------------------------------
-# S1 — API key authentication
-# ----------------------------------------------------------
-
-def test_scan_rejects_request_without_api_key_when_key_configured(
-        client, no_clone, monkeypatch):
-    """With API_KEY set, an unauthenticated POST /scan must be refused.
-
-    Would fail if: the api_key dependency is missing from the /scan route, so
-    anyone reaching the API can spend the box's CPU and disk cloning repos.
-    """
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    r = c.post("/scan", json={"repo_path": VALID_REPO})
-
-    assert r.status_code == 401, r.text
-    assert not no_clone, "pipeline ran despite auth failure"
-
-
-def test_scan_rejects_wrong_api_key(client, no_clone, monkeypatch):
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    r = c.post("/scan", json={"repo_path": VALID_REPO},
-               headers={"X-API-Key": "wrong-key"})
-
-    assert r.status_code == 401, r.text
-    assert not no_clone
-
-
-def test_scan_accepts_correct_api_key(client, no_clone, monkeypatch):
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    r = c.post("/scan", json={"repo_path": VALID_REPO},
-               headers={"X-API-Key": "secret-key"})
-
-    assert r.status_code == 200, r.text
-    assert "scan_id" in r.json()
-    assert len(no_clone) == 1
-
-
-def test_routes_stay_open_when_no_api_key_configured(client, no_clone):
-    """Unset API_KEY = local dev mode: the API behaves exactly as before.
-
-    This is what keeps the pre-existing suite green, and it is why /health
-    reports the auth state — an operator must be able to see that a deployed
-    instance is running unauthenticated.
-    """
-    c, _ = client
-
-    r = c.post("/scan", json={"repo_path": VALID_REPO})
-
-    assert r.status_code == 200, r.text
-    assert len(no_clone) == 1
-
-
-def test_health_is_reachable_without_api_key(client, monkeypatch):
-    """Uptime monitors and container healthchecks cannot send a secret."""
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    assert c.get("/health").status_code == 200
-    assert c.get("/").status_code == 200
-
-
-def test_sse_stream_accepts_api_key_as_query_parameter(client, monkeypatch):
-    """EventSource cannot set request headers, so the key may ride the query.
-
-    Without this the live-progress stream is unusable the moment auth is turned
-    on — the browser API simply has no way to send X-API-Key. Restricted to a
-    query fallback rather than a general one because URLs land in access logs;
-    see api_guard.api_key_ok callers.
-
-    Would fail if: the auth middleware only ever reads the header, silently
-    breaking SSE on every authenticated deployment.
-    """
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    denied = c.get("/scan/does-not-exist/stream")
-    assert denied.status_code == 401
-
-    ok = c.get("/scan/does-not-exist/stream", params={"api_key": "secret-key"})
-    assert ok.status_code == 200, ok.text
-
-
-def test_sse_stream_rejects_wrong_query_api_key(client, monkeypatch):
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    r = c.get("/scan/does-not-exist/stream", params={"api_key": "nope"})
-    assert r.status_code == 401
-
-
-def test_read_routes_are_protected_when_key_configured(client, monkeypatch):
-    """Scan results are the product; they must not be world-readable."""
-    c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    assert c.get("/scans").status_code == 401
 
 
 # ----------------------------------------------------------
@@ -344,18 +237,20 @@ def test_health_reports_component_status(client):
     # Eager mode (no CELERY_BROKER_URL in the suite) must be reported honestly
     # rather than claimed as a healthy broker.
     assert body["queue"] == "eager"
-    assert body["auth"] == "disabled"
+    assert body["sign_in"] == "off"
     # S10: which store is actually serving the rate limit. "in-process" on a
     # multi-replica deployment means the budget is being granted N times over,
     # and that is otherwise invisible to an operator.
     assert body["rate_limit"] == "in-process"
 
 
-def test_health_reports_auth_enabled_when_key_set(client, monkeypatch):
+def test_health_says_whether_sign_in_is_on(client, monkeypatch):
     c, _ = client
-    monkeypatch.setenv("API_KEY", "secret-key")
-
-    assert c.get("/health").json()["auth"] == "enabled"
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "id")
+    assert c.get("/health").json()["sign_in"] == "off"
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret")
+    body = c.get("/health").json()
+    assert body["sign_in"] == "on" and "secret" not in body.values()
 
 
 # ----------------------------------------------------------
@@ -409,16 +304,8 @@ def _vite_config_text():
     return (root / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
 
 
-def test_vite_dev_port_is_in_the_cors_allowlist():
-    """The dev server's port and the backend's CORS allowlist must agree.
-
-    They are two files in two languages and nothing tied them together. The
-    moment they disagree, the browser's Origin stops matching the allowlist and
-    every preflight returns 400 "Disallowed CORS origin" - which reaches the
-    user as "the site cannot reach the backend", while the uvicorn log shows
-    nothing but a bare 400 with no reason in it. Pin the pair here so changing
-    the port breaks a test instead of the app.
-    """
+def test_the_api_accepts_the_address_of_the_dev_server():
+    """Two files in two languages. When they disagree, every scan is refused."""
     import re
     from backend.app import api_guard
 
@@ -426,9 +313,8 @@ def test_vite_dev_port_is_in_the_cors_allowlist():
     assert match, "no server.port found in vite.config.ts"
     port = match.group(1)
 
-    defaults = api_guard.allowed_origins("")
-    assert f"http://localhost:{port}" in defaults, defaults
-    assert f"http://127.0.0.1:{port}" in defaults, defaults
+    for host in ("localhost", "127.0.0.1"):
+        assert f"http://{host}:{port}" in api_guard.LOCAL_ORIGINS
 
 
 def test_vite_pins_its_port_so_the_origin_cannot_drift():

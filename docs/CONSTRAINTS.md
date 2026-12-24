@@ -20,7 +20,7 @@ scope. It is short on purpose; if it grows past two screens nobody will read it.
 4. **Never rewrite published history.** No force-push over commits that are
    already on `origin`, unless asked directly and explicitly.
 5. **Never weaken a security control to make something work.** Specifically: do
-   not widen CORS to `*`, do not disable the API-key middleware, do not remove
+   not widen CORS to `*`, do not disable `SessionGuard`, do not remove
    the git-host allowlist, do not skip repo-URL validation. If a control is in
    the way, say so and ask.
 6. **Never commit a secret.** `.env` is gitignored and stays that way.

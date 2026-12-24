@@ -96,8 +96,7 @@ jobs:
 
       - name: Run test suite
         # No env is set on purpose. Every optional integration is OFF by
-        # default (ENABLE_ANTHROPIC), API_KEY is unset so the
-        # auth tests exercise the open-API path, and CELERY_BROKER_URL is unset
+        # default (ENABLE_ANTHROPIC), and CELERY_BROKER_URL is unset
         # so Celery runs eagerly in-process — no Redis service needed.
         #
         # Coverage is reported, not gated: a threshold set at today's number
@@ -264,16 +263,11 @@ jobs:
         # merges -- otherwise the VM would be the first place it ever ran.
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     env:
-      # Phase M (D36): boot the way production must run -- with auth ON. This
-      # job booted with API_KEY unset until now, so it never exercised the path
-      # where a key-less published web image meets an authenticated API, which
-      # is how a documented deploy that 401s on every scan went unnoticed.
-      #
-      # The value deliberately contains a double quote, a backslash and '<':
-      # /config.js renders it into a JavaScript string, and the gate below
-      # reads it back byte-for-byte, so broken escaping fails here and not in
-      # production. It is a throwaway CI value, not a secret.
-      API_KEY: 'ci-key-"quote\backslash<lt>'
+      # As in production: an https address and a GitHub app. The values are for
+      # this job only, and GitHub is never asked.
+      PUBLIC_ORIGIN: https://ci.example
+      GITHUB_CLIENT_ID: ci-client
+      GITHUB_CLIENT_SECRET: ci-secret-8f1d2c
       # Some GitHub runners have their own outbound-proxy on 127.0.0.2:443, so
       # publishing 443 on every address fails there. Every check below uses
       # port 80. Set for the whole job so each compose call agrees.
@@ -325,7 +319,11 @@ jobs:
           IMAGE_REPO: local/acra
           WEB_IMAGE_REPO: local/acra-web
           IMAGE_TAG: ci
-        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+          # On a server only SITE_ADDRESS is set, and the address follows it.
+          PUBLIC_ORIGIN= SITE_ADDRESS=scan.example docker compose -f docker-compose.yml -f docker-compose.prod.yml config \
+            | grep 'PUBLIC_ORIGIN: https://scan.example$'
 
       - name: Validate the Caddyfile
         # Caddy only reports a bad config when it starts, where it surfaces as
@@ -447,27 +445,41 @@ jobs:
           done
           echo "all security headers present"
 
-      - name: Set up Node
-        # The next step evaluates the served /config.js exactly as a browser
-        # would. Installed explicitly rather than trusted from the runner
-        # image, because the arm64 runner is a different image.
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Auth and runtime config through the proxy
+      - name: Sessions through the proxy
         run: |
           set -euo pipefail
 
-          echo "--- /api/health reports auth enabled ---"
-          curl -fsS http://localhost/api/health | tee /tmp/health-auth.json
-          echo
-          grep -q '"auth": *"enabled"' /tmp/health-auth.json \
-            || { echo "FAIL: API_KEY did not reach the api container" >&2; exit 1; }
+          api=http://localhost/api
+          json='Content-Type: application/json'
 
-          echo "--- protected route without the key: 401 ---"
-          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost/api/scans)
-          test "$code" = "401" || { echo "FAIL: /api/scans without a key returned $code" >&2; exit 1; }
+          echo "--- the GitHub app reached the API ---"
+          curl -fsS $api/health | grep '"sign_in": *"on"'
+
+          echo "--- a change from anywhere but the site: 403 ---"
+          for origin in "" "Origin: https://evil.example"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$json" -H 'X-Requested-With: fetch' ${origin:+-H "$origin"} -d '{}' $api/auth/sign-in)
+            test "$code" = "403" || { echo "FAIL: '$origin' returned $code" >&2; exit 1; }
+          done
+
+          echo "--- the account without a session: 401 ---"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Origin: $PUBLIC_ORIGIN" -H 'X-Requested-With: fetch' $api/account)
+          test "$code" = "401" || { echo "FAIL: DELETE /api/account returned $code" >&2; exit 1; }
+
+          echo "--- the cookie of a sign-in ---"
+          curl -fsS -D /tmp/sign-in.txt -o /tmp/sign-in.json -X POST -H "$json" -H "Origin: $PUBLIC_ORIGIN" -H 'X-Requested-With: fetch' -d '{}' $api/auth/sign-in
+          cookie=$(grep -i '^set-cookie: __Host-sign-in=' /tmp/sign-in.txt)
+          for part in HttpOnly Secure SameSite=lax Path=/; do
+            echo "$cookie" | grep -qi "$part" || { echo "FAIL: the cookie has no $part" >&2; exit 1; }
+          done
+          grep -q 'redirect_uri=https%3A%2F%2Fci.example%2Fapi%2Fauth%2Fcallback' /tmp/sign-in.json
+
+          echo "--- a sign-in code is in no log ---"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$api/auth/callback?code=needle-in-the-log&state=x")
+          test "$code" = "303" || { echo "FAIL: the callback returned $code" >&2; exit 1; }
+          sleep 2
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml logs api web > /tmp/logs.txt
+          grep -q '/auth/callback' /tmp/logs.txt || { echo "FAIL: the request is not in the log, so this proves nothing" >&2; exit 1; }
+          if grep -q 'needle-in-the-log' /tmp/logs.txt; then echo "FAIL: the code is in the log" >&2; exit 1; fi
 
           echo "--- git in the image obeys GIT_NO_LAZY_FETCH ---"
           # An older git ignores it, and a commit that a stranger names would
@@ -490,57 +502,20 @@ jobs:
             rm -rf "$d"
           '
 
-          echo "--- the badge without the key: 200, as an image ---"
+          echo "--- the badge: 200, as an image ---"
           type=$(curl -fsS -o /tmp/badge.svg -w '%{content_type}' http://localhost/api/badge/github.com/acme/widget.svg)
           case "$type" in image/svg+xml*) ;; *) echo "FAIL: the badge is served as $type" >&2; exit 1;; esac
           grep -q '<svg' /tmp/badge.svg || { echo "FAIL: the badge is not an SVG" >&2; exit 1; }
 
-          echo "--- protected route with the key: 200 ---"
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $API_KEY" http://localhost/api/scans)
-          test "$code" = "200" || { echo "FAIL: /api/scans with the key returned $code" >&2; exit 1; }
-
-          echo "--- /config.js serves the key, uncached ---"
-          code=$(curl -s -D /tmp/config-headers.txt -o /tmp/config.js -w '%{http_code}' http://localhost/config.js)
-          test "$code" = "200" || { echo "FAIL: /config.js returned $code" >&2; exit 1; }
-          grep -qi '^cache-control: *no-store' /tmp/config-headers.txt \
-            || { echo "FAIL: /config.js is cacheable, so a rotated key would be served stale" >&2; cat /tmp/config-headers.txt >&2; exit 1; }
-
-          # Evaluate the served file the way a browser does and compare the key
-          # byte-for-byte. A template that is served un-rendered, or that does
-          # not escape the quote/backslash/'<' in the CI key, fails here.
-          node -e '
-            const vm = require("vm");
-            const fs = require("fs");
-            const ctx = { window: {} };
-            vm.runInNewContext(fs.readFileSync("/tmp/config.js", "utf8"), ctx);
-            const cfg = ctx.window.__ACRA_CONFIG__;
-            const got = cfg && cfg.apiKey;
-            if (got !== process.env.API_KEY) {
-              console.error("FAIL: config.js apiKey", JSON.stringify(got), "is not API_KEY", JSON.stringify(process.env.API_KEY));
-              process.exit(1);
-            }
-            console.log("config.js apiKey matches API_KEY byte-for-byte");
-          '
-
-          echo "--- the key is never baked into a served file ---"
-          # grep's exit code decides this, and only 1 passes: 0 means the key
-          # was found, and anything else -- a missing path, or `exec` failing
-          # because web is down -- means the search never ran, which must not
-          # read as green. All of /srv, not just /srv/assets, so index.html and
-          # 404.html are covered. /srv/config.js cannot match: it holds the
-          # un-rendered template, and the key exists only in the response.
-          # NEEDLE is passed explicitly so an empty web-side API_KEY can never
-          # become an empty pattern that matches every file.
+          echo "--- the secret is in no served file ---"
+          # Only 1 passes: 0 means it was found, and anything else that the
+          # search never ran.
           set +e
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -e NEEDLE="$API_KEY" web \
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -e NEEDLE="$GITHUB_CLIENT_SECRET" web \
             sh -c 'grep -rlF -- "$NEEDLE" /srv'
           rc=$?
           set -e
-          case "$rc" in
-            1) echo "no served file contains the key" ;;
-            0) echo "FAIL: the API key is baked into the served files listed above" >&2; exit 1 ;;
-            *) echo "FAIL: could not search /srv (exit $rc), so this check proved nothing" >&2; exit 1 ;;
-          esac
+          test "$rc" = "1" || { echo "FAIL: the search ended with $rc" >&2; exit 1; }
 
       - name: Confirm the API port is NOT published
         # The overlay resets it. If this regresses, an unauthenticated API is

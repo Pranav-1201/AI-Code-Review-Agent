@@ -4,17 +4,10 @@
 #          (Phase A — security & config hardening).
 # ==========================================================
 #
-# The July audit scored the analysis engine 8/10 and the service around it 4/10:
-# any caller who could reach the API could trigger unlimited `git clone` of
-# arbitrary URLs, from any origin, at any rate. This module holds the four
-# controls that close that gap, kept together so the whole trust boundary is
-# readable in one file rather than scattered through route bodies.
+# Everything that decides whether a request may go on is here, so that the whole
+# trust boundary is readable in one file and not scattered through route bodies.
 #
 # ENV (all read at CALL time, never at import time):
-#   API_KEY               If set, protected routes require a matching X-API-Key
-#                         header. If UNSET the API is open — local-dev mode.
-#                         /health reports which state is live, so an operator can
-#                         see at a glance that a deployment is unauthenticated.
 #   PUBLIC_ORIGIN         The address people open, for example
 #                         https://example.com. A request that changes something
 #                         must come from it, GitHub sends people back to it, and
@@ -60,8 +53,7 @@ from backend.app.services import accounts
 
 security_log = get_logger("etproject.security")
 
-# Routes that must stay reachable without a key. Uptime monitors and container
-# healthchecks cannot send a secret, and the OpenAPI docs are harmless.
+# Liveness for monitors and containers, and the OpenAPI pages.
 PUBLIC_PATHS = frozenset({
     "/", "/health", "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect",
 })
@@ -93,53 +85,6 @@ _MAX_PATH_SEGMENTS = 10
 
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 _RATE_WINDOW_SECONDS = 60.0
-
-
-# ----------------------------------------------------------
-# S1 — API key authentication
-# ----------------------------------------------------------
-
-def configured_api_key() -> str:
-    return os.getenv("API_KEY", "").strip()
-
-
-def auth_enabled() -> bool:
-    return bool(configured_api_key())
-
-
-def is_public_path(path: str) -> bool:
-    # A badge is an image in somebody's README, which cannot send a key.
-    return path in PUBLIC_PATHS or path.startswith("/badge/")
-
-
-def is_stream_path(path: str) -> bool:
-    """True for the SSE progress stream, the one route that may take a query key.
-
-    The browser's EventSource API cannot set request headers at all, so an
-    authenticated deployment would have no way to open the live-progress stream
-    if X-API-Key were the only accepted channel. The fallback is scoped to this
-    single route rather than allowed everywhere because query strings are logged
-    by proxies and land in browser history — a key there is far less private
-    than one in a header.
-    """
-    return path.startswith("/scan/") and path.endswith("/stream")
-
-
-def api_key_ok(supplied) -> bool:
-    """Constant-time comparison of the supplied key against the configured one.
-
-    Returns True when no key is configured — that is local-dev mode, and the
-    caller (the auth middleware) decides whether that is acceptable.
-    """
-    expected = configured_api_key()
-    if not expected:
-        return True
-    if not supplied:
-        return False
-    # hmac.compare_digest is the stdlib constant-time comparison; a plain ==
-    # leaks key length and prefix through timing.
-    import hmac
-    return hmac.compare_digest(str(supplied), expected)
 
 
 # ----------------------------------------------------------

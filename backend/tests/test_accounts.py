@@ -45,7 +45,7 @@ def github(monkeypatch):
 def browser(monkeypatch, github):
     """Makes browsers, each with its own cookies. A scan finishes at once."""
     _fresh_db(monkeypatch)
-    for name in ("PUBLIC_ORIGIN", "API_KEY", "REDIS_URL"):
+    for name in ("PUBLIC_ORIGIN", "REDIS_URL"):
         monkeypatch.delenv(name, raising=False)
     api_guard.reset_rate_limiter()
     monkeypatch.setattr(

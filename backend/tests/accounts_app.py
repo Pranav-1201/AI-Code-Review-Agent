@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="repograde-e2e-")
-for name in ("SCAN_DB_PATH", "API_KEY", "CELERY_BROKER_URL", "REDIS_URL"):
+for name in ("SCAN_DB_PATH", "CELERY_BROKER_URL", "REDIS_URL"):
     os.environ.pop(name, None)
 
 import uvicorn

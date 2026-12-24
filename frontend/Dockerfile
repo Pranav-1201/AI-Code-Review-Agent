@@ -35,13 +35,7 @@ COPY frontend/ ./
 ARG VITE_API_BASE=/api
 ENV VITE_API_BASE=$VITE_API_BASE
 
-# VITE_API_KEY is deliberately NOT a build argument (D36). A published image
-# is a public artifact, so a key baked into one is a published key. The
-# browser gets the key at runtime from /config.js instead, which Caddy renders
-# from the web container's API_KEY. api.ts still reads VITE_API_KEY as a
-# local-development fallback, where no image is involved.
-
-# The public origin, e.g. https://example.com. Unlike VITE_API_KEY this IS safe
+# The public origin, e.g. https://example.com. It is safe
 # to bake into a published image: it is the address the site answers on, which
 # is public by definition. Empty until a domain exists, and everything that
 # consumes it (canonical links, og:url, sitemap.xml, the robots.txt pointer)
@@ -64,10 +58,6 @@ RUN npm run build
 FROM caddy:2-alpine
 
 COPY --from=build /app/dist /srv
-# The bundle's key-less public/config.js is replaced by the template Caddy
-# renders per request (Caddyfile, handle /config.js). Copied AFTER the bundle
-# so it wins.
-COPY config.js.template /srv/config.js
 COPY Caddyfile /etc/caddy/Caddyfile
 
 EXPOSE 80 443
