@@ -83,6 +83,8 @@ main.py                    API surface, run_pipeline, run_scan_pipeline
     ├── lib/routes.ts      single route table — imports NOTHING
     ├── lib/api.ts         every backend call goes through here
     ├── lib/examples.ts    the stored example reports in public/examples/
+    ├── lib/ink-transition.ts   the edge between the themes when one replaces the other
+    ├── assets/fonts/      the three font families and their licences
     ├── components/        Layout (top bar), report/ (the sections), ui/ (shadcn)
     └── pages/             Home, Report, RepoLatest, Example, MyScans, NotFound
 ```

@@ -1304,3 +1304,37 @@ need all of it downloaded after all.
 `clone`, `fetch` and `reset` in `disk_guard` have the size and time limits.
 Every other command goes through `git_client.run_git_bytes`, which forbids a
 download, and comparing commits uses names only, with `--no-renames`.
+
+## D47 — Two themes, and an ink edge drawn over the browser's own pictures
+
+**Date:** 2026-12-24 · **Decided by:** Pranav (type pairing, navy as the fixed
+colour) and Claude Opus 5.6 session `8e63d526` (the rest), within the Phase 6
+scope of the plan.
+
+**Decision.**
+
+- **Type.** Bricolage Grotesque with Instrument Sans in both themes, and
+  JetBrains Mono for code. The files are in the repository, so no visitor's
+  address goes to Google, and the security policy lost both font hosts.
+- **The accent is a fill only**: the main action and the current selection. Coral
+  is 2.46:1 on ivory, so links, focus and bars have tokens of their own.
+- **The contrast test no longer asks 3:1 of the accent against the page.** It asks
+  that of the focus ring, the input borders and the bars, which carry meaning,
+  and 4.5:1 of every text colour on every surface. A browser test also measures
+  the text as painted. That is how the line numbers beside the code turned out
+  to be at about 2.2:1.
+- **Severity is bars and a word.** Low is grey. Critical is a filled crimson and
+  High an outlined orange. They had the same red.
+- **Navy is the fixed colour** of the icon, the shared image and the badge.
+  `frontend/scripts/brand.mjs` draws them, so the new name in Phase 7 is one run.
+- **The ink transition uses View Transitions.** GSAP and html2canvas, which D37
+  allowed, were not added.
+
+**Why not html2canvas.** Tried on click's report. One picture took 0.26 to 0.61 s,
+1.8 to 7.2 s on a processor four times slower, and a change needs two. The plan's
+limit was 0.3 s. The pictures were also wrong: text 8 px too low, the score
+missing, and icons in the colours of the old theme. The browser's own pictures
+are exact, and the ink starts after 18 to 78 ms.
+
+**Accepted cost.** The edge is an outline without the bleeding pigment of the
+WebGL version. A browser without View Transitions changes at once.

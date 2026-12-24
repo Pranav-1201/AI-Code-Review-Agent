@@ -5,12 +5,33 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-24 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-5/product-reshape`, local only,
+`8e63d526` · **Branch at handover:** `phase-6/design-system`, local only,
 not pushed.
 
-**2026-12-24 — Phase 5 (Product reshape) is built and passes locally. CI has not
-seen it.** Decisions D44 to D46 have the reasons, path 3 of `docs/FLOW.md` the way
-from an address to a report.
+**2026-12-24 — Phase 6 (Design system) is built and passes locally.** Decision D47
+has the reasons. Pranav has not reviewed the screenshots yet, and the plan makes
+that a condition of the phase.
+
+- Two themes as tokens in `index.css`, fonts served from this site, a new icon.
+- Changing the theme spreads like ink from the button, without a new package.
+- Texts of findings are whole sentences without dashes or emoji. That raised
+  `ANALYZER_VERSION` to p3.0, and the example reports were made again.
+- **Measure colours in the browser, not only as tokens** (`e2e/design.spec.ts`).
+  That check passed at first with a planted fault, because the fixture had no
+  code to show. Plant a fault before you trust a check of this kind.
+- The name is still "AI Code Review". Phase 7 changes `SITE_NAME`; run
+  `node scripts/brand.mjs` in `frontend/` after it.
+
+Measured this session: pytest **756 passed / 8 skipped**, vitest **239 passed /
+21 files**, lint 0, `tsc -b` exit 0, Playwright **45 passed**, both benchmark
+gates pass with no threshold lowered.
+
+**Next:** Pranav's review of the screenshots, then push, pull request and merge
+when he says so. Then Phase 4 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
+
+**2026-12-24 — Phase 5 (Product reshape) is merged** (pull request 7, `09098a5`),
+with CI and Audit green on `main`. Decisions D44 to D46 have the reasons, path 3
+of `docs/FLOW.md` the way from an address to a report.
 
 - Fifteen pages became one report page at `/r/<id>` with five sections, plus the
   scan form, `/scans`, `/repo/<host>/<path>` and two example reports.
@@ -22,15 +43,10 @@ from an address to a report.
 - Clones leave out old file contents (D46).
 - **The example reports are files** in `frontend/public/examples/`. Make them
   again after a change to the report's shape or a detector's wording.
-- CI's deploy job has new checks for the routes, the badge, the example and git in the image. They
-  have not run yet.
 
-Measured this session: pytest **756 passed / 8 skipped**, vitest **204 passed /
+Measured that session: pytest **756 passed / 8 skipped**, vitest **204 passed /
 20 files**, lint 0, `tsc -b` exit 0, Playwright **27 passed**, both benchmark
 gates pass with no threshold lowered.
-
-**Next:** push and open the pull request when Pranav says so, then Phase 6
-(phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-23 — Phase 3 (Service hardening) is merged** (pull request 6,
 `78df544`), with CI, Audit and the image publish green on `main`.
