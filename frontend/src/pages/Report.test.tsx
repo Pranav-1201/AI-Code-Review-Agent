@@ -56,9 +56,47 @@ describe("a report at its address", () => {
     answer(complete);
     open(`/r/${ID}?view=findings`);
     expect(await screen.findByText("14 findings, 2 kinds.")).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "src/a/__init__.py:3" });
+    fireEvent.click(screen.getByRole("button", { name: /eval used/ }));
+    expect(screen.getByText("src/a/__init__.py:3")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Open this line on github.com" });
     expect(link).toHaveAttribute("href", `https://github.com/acme/widget/blob/${SHA}/src/a/__init__.py#L3`);
     expect(screen.getByText(/13 times in 2 files/)).toBeInTheDocument();
+  });
+
+  it("keeps every action and section behind the two menus", async () => {
+    answer(complete);
+    const router = open();
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("link", { name: "Open the repository" })).toHaveAttribute("href", "https://github.com/acme/widget");
+    for (const name of ["Download as JSON", "Print or PDF", "Scan again"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    fireEvent.keyDown(screen.getByRole("link", { name: "Open the repository" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Scan again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("link", { name: "Structure" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Dependencies" }));
+    expect(router.state.location.search).toBe("?view=dependencies");
+    expect(screen.getByRole("button", { name: "Dependencies" })).toBeInTheDocument();
+  });
+
+  it("says what each place of a group has in common once", async () => {
+    answer({ ...complete, result: { ...result, file_reports: [
+      { file_path: "a.py", score: 50, language: "Python", issues: [1, 2, 3].map((line) => issue("eval used", { line })) }] } });
+    open(`/r/${ID}?view=findings`);
+    const row = (await screen.findByText("eval used")).closest("details")!;
+    row.open = true;
+    fireEvent(row, new Event("toggle"));
+    expect(screen.getAllByText("Fix eval used")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "a.py:2" })).toBeInTheDocument();
+  });
+
+  it("shows the filters of a filtered address", async () => {
+    answer(complete);
+    open(`/r/${ID}?view=findings&severity=High`);
+    expect(await screen.findByRole("button", { name: "Filters (1)" })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("keeps the filter in the address", async () => {

@@ -66,7 +66,7 @@ def _evidence_block(evidence: Dict[str, Any]) -> str:
     if coh.get("should_flag_size"):
         lines.append(
             f"Cohesion: LOW ({coh.get('module_cohesion', 0):.2f}) at "
-            f"{coh.get('line_count', '?')} lines — size flagged."
+            f"{coh.get('line_count', '?')} lines, size flagged."
         )
     elif "module_cohesion" in coh:
         lines.append(f"Cohesion: {coh.get('module_cohesion', 0):.2f}")

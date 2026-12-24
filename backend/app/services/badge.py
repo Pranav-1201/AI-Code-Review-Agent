@@ -25,7 +25,7 @@ def badge_svg(score: Optional[int]) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" '
         f'role="img" aria-label="{LABEL}: {value}">'
         f'<title>{LABEL}: {value}</title>'
-        f'<rect width="{left}" height="20" fill="#24292f"/>'
+        f'<rect width="{left}" height="20" fill="#101d36"/>'
         f'<rect x="{left}" width="{right}" height="20" fill="{fill}"/>'
         '<g fill="#fff" text-anchor="middle" font-size="11" '
         'font-family="Verdana,DejaVu Sans,Geneva,sans-serif">'

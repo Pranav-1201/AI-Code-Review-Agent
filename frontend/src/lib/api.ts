@@ -58,7 +58,7 @@ export function streamUrl(scanId: string): string {
 // Helper: extract a readable error from a failed response
 async function extractErrorMessage(response: Response): Promise<string> {
   if (response.status === 401) {
-    return "Unauthorized — this page sent no valid API key. On a server, API_KEY must reach the web container (DEPLOYMENT.md).";
+    return "Unauthorized: this page sent no valid API key. On a server, API_KEY must reach the web container (DEPLOYMENT.md).";
   }
   try {
     const body = await response.json();

@@ -20,7 +20,7 @@ export function viewLink(view: ViewId, settings: Record<string, string> = {}): s
 }
 
 export const scoreClass = (score: number) =>
-  score >= 80 ? "text-primary" : score >= 60 ? "text-warning" : "text-destructive";
+  score >= 80 ? "text-success" : score >= 60 ? "text-warning" : "text-destructive";
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString("en")} ${count === 1 ? one : many}`;

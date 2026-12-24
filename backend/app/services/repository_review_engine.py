@@ -549,7 +549,7 @@ def apply_interprocedural_taint(results: List[Dict]) -> None:
         # alignment with the AST-derived line number.
         finding_lines = finding_source.split("\n")
         note = (f" Argument is reachable from untrusted input ({f.source_kind}) "
-                f"through a call chain — remote code/command execution risk.")
+                f"through a call chain: remote code/command execution risk.")
         risks = r.setdefault("security_risks", [])
         issues = r.setdefault("issues", [])
 
@@ -573,7 +573,7 @@ def apply_interprocedural_taint(results: List[Dict]) -> None:
                     iss["message"] = matched["description"]
         else:
             desc = (f"{f.sink_name}() receives an argument reachable from untrusted "
-                    f"input ({f.source_kind}) through a call chain — remote "
+                    f"input ({f.source_kind}) through a call chain: remote "
                     f"code/command execution risk.")
             risks.append({
                 "type": _category_to_type(f.category), "severity": "Critical",
@@ -928,7 +928,7 @@ def _maintainability_warnings(prod_results: List[Dict]) -> List[Dict]:
                 "file": fpath,
                 "type": "long_file",
                 "message": r_cohesion.get("flag_reason")
-                           or f"File is {lines} lines long with low cohesion — consider splitting",
+                           or f"File is {lines} lines long with low cohesion. Consider splitting",
                 "severity": "medium"
             })
 
@@ -936,7 +936,7 @@ def _maintainability_warnings(prod_results: List[Dict]) -> List[Dict]:
             warnings.append({
                 "file": fpath,
                 "type": "complex_function",
-                "message": f"Contains function(s) with cyclomatic complexity {max_cc} — consider refactoring",
+                "message": f"Contains function(s) with cyclomatic complexity {max_cc}. Consider refactoring",
                 "severity": "medium" if max_cc <= 20 else "high"
             })
 

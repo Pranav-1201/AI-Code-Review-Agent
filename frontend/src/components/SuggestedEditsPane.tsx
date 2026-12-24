@@ -59,19 +59,19 @@ export function SuggestedEditsPane({
         {isPython ? (
           <p className="mt-2 text-muted-foreground">
             Two checks ran against this file: functions and classes with no docstring, and
-            functions that never return a value but have no <code>&rarr; None</code> hint.
+            functions that never return a value but have no <code>-&gt; None</code> hint.
             This file has neither gap.
           </p>
         ) : (
           <p className="mt-2 text-muted-foreground">
-            The only two checks that produce suggestions — missing docstrings, and a missing
-            <code> &rarr; None</code> hint — parse Python. This file is
+            The only two checks that produce suggestions (missing docstrings, and a missing
+            <code> -&gt; None</code> hint) parse Python. This file is
             {language ? ` ${language}` : " not Python"}, so neither ran against it and nothing
             here was examined.
           </p>
         )}
         <p className="mt-2 text-muted-foreground">
-          No other transform was attempted — this is not a clean bill of health.
+          No other transform was attempted, so this is not a clean bill of health.
         </p>
       </div>
     );

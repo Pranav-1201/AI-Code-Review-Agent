@@ -17,13 +17,13 @@ interface TrustBoundaryBadgeProps {
 const config: Record<string, { label: string; className: string; title: string }> = {
   untrusted_input: {
     label: "Untrusted input",
-    className: "bg-destructive/15 text-destructive border-destructive/40",
-    title: "Reachable from remote/untrusted input — realistically exploitable.",
+    className: "text-destructive border-destructive/40",
+    title: "Reachable from remote/untrusted input, realistically exploitable.",
   },
   operator_input: {
     label: "Operator input",
-    className: "bg-warning/15 text-warning border-warning/30",
-    title: "Derives from local operator input (argv/env/stdin) — not remotely reachable.",
+    className: "text-warning border-warning/40",
+    title: "Derives from local operator input (argv/env/stdin), not remotely reachable.",
   },
   parameter: {
     label: "Unvalidated param",
@@ -32,8 +32,8 @@ const config: Record<string, { label: string; className: string; title: string }
   },
   internal: {
     label: "Internal",
-    className: "bg-primary/10 text-primary border-primary/30",
-    title: "Verified internal/constant — not reachable from untrusted input.",
+    className: "bg-secondary text-muted-foreground border-border",
+    title: "Verified internal/constant, not reachable from untrusted input.",
   },
 };
 

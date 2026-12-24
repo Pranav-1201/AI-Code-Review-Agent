@@ -98,7 +98,7 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
                 stroke="currentColor"
                 strokeWidth={hovered && active ? 1.5 : 0.75}
                 className={
-                  !active ? "text-border/10" : hovered ? "text-primary/70" : "text-border"
+                  !active ? "text-chart/10" : hovered ? "text-chart" : "text-chart/40"
                 }
               />
             );
@@ -127,16 +127,15 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
                 cx={p.x}
                 cy={p.y}
                 r={r}
-                className={hovered === n.id ? "fill-primary" : "fill-primary/60"}
+                className={hovered === n.id ? "fill-foreground" : "fill-chart"}
               />
               <text
                 transform={`translate(${p.x} ${p.y}) rotate(${turn})`}
                 x={right ? r + 4 : -r - 4}
                 y={3}
                 textAnchor={right ? "start" : "end"}
-                className="fill-muted-foreground"
+                className="fill-muted-foreground font-mono"
                 fontSize={10}
-                fontFamily="'JetBrains Mono', monospace"
               >
                 {shortName(n.id)}
               </text>

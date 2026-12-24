@@ -4,9 +4,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
+
+import { spreadFrom } from "@/lib/ink-transition";
 
 /**
  * F1 — light mode, the remaining half of Phase I.
@@ -33,7 +37,8 @@ interface ThemeContextValue {
   theme: Theme;
   /** What is actually on screen right now. */
   resolvedTheme: ResolvedTheme;
-  setTheme: (theme: Theme) => void;
+  /** With `from`, a change of colours spreads from that element. */
+  setTheme: (theme: Theme, from?: Element) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -84,14 +89,27 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener("change", onChange as EventListener);
   }, []);
 
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
+  const newest = useRef(theme);
+  const setTheme = useCallback((next: Theme, from?: Element) => {
+    const resolve = (asked: Theme) => (asked === "system" ? (systemDark ? "dark" : "light") : asked);
+    const before = resolve(newest.current);
+    newest.current = next;
+    if (from && resolve(next) !== before) {
+      // This runs a moment later, and another click can come first.
+      spreadFrom(from, () => {
+        flushSync(() => setThemeState(newest.current));
+        // The effect above can run after the browser has taken its picture.
+        applyTheme(resolve(newest.current));
+      });
+    } else {
+      setThemeState(next);
+    }
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // A refused write costs persistence, not the toggle.
     }
-  }, []);
+  }, [systemDark]);
 
   const value = useMemo(
     () => ({ theme, resolvedTheme, setTheme }),

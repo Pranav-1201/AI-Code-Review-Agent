@@ -32,7 +32,7 @@ export default function Example() {
   if (known && loaded?.report) return <ReportView report={loaded.report} />;
   return (
     <Message title={known ? "The example could not be loaded" : "No such example"}>
-      <Link to="/" className="underline underline-offset-2">Back to the start</Link>
+      <Link to="/" className="text-link underline underline-offset-2">Back to the start</Link>
     </Message>
   );
 }

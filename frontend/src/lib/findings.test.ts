@@ -1,3 +1,4 @@
+import { shortTitle } from "./findings";
 import { describe, expect, it } from "vitest";
 
 import { fromFileIssue } from "./findings";
@@ -78,4 +79,18 @@ describe("snippet handling", () => {
     expect(fromFileIssue(issueFixture("42: return None"), fileFixture).snippet).toBe("42: return None");
     expect(fromFileIssue(issueFixture("Line 42"), fileFixture).snippet).toBeUndefined();
   });
+});
+
+describe("shortTitle", () => {
+  it.each([
+    ["High cyclomatic complexity (19): one function has many separate paths.", "High cyclomatic complexity (19)"],
+    ["File is 782 lines with low cohesion (0.00 < 0.40). Its functions barely share state.", "File is 782 lines with low cohesion (0.00 < 0.40)"],
+    ["Use of pickle.loads() detected which may allow unsafe deserialization.", "Use of pickle.loads() detected"],
+    ["Dynamic argument to subprocess, no shell involved: check where the name comes from.", "Dynamic argument to subprocess, no shell involved"],
+    // The name after the colon is the finding.
+    ["Unused import: os.path", "Unused import: os.path"],
+    ["Unused import: numpy as np", "Unused import: numpy as np"],
+    ["Use of yaml.load() without a safe Loader detected, which may allow unsafe deserialization.", "Use of yaml.load() without a safe Loader detected"],
+    ["Hardcoded value (key: a b c) found.", "Hardcoded value (key: a b c) found"],
+  ])("%s", (whole, short) => { expect(shortTitle(whole)).toBe(short); });
 });

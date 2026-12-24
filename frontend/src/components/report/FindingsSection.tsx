@@ -1,17 +1,17 @@
+import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { FindingCard } from "@/components/FindingCard";
-import { SeverityBadge } from "@/components/SeverityBadge";
 import { ShowMore } from "@/components/ShowMore";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { allFindings, filterFindings, groupFindings, SEVERITIES, type FindingGroup } from "@/lib/finding-groups";
+import { allFindings, filterFindings, groupFindings, SEVERITIES } from "@/lib/finding-groups";
 import type { ScanReport } from "@/lib/types";
+import { FindingRow } from "./FindingRow";
 import { plural } from "./views";
 
-const GROUPS = 25;
-const PLACES = 10;
-const selectClass = "h-9 rounded-md border border-border bg-card px-2 text-sm";
+const GROUPS = 15;
+const selectClass = "h-10 rounded-md border border-input bg-card px-3 text-sm";
 
 interface FindingsSectionProps {
   report: ScanReport;
@@ -31,6 +31,9 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
   const filterKey = Object.values(filter).join("\n");
   const [more, setMore] = useState({ filterKey, groups: GROUPS });
   const limit = printing ? Infinity : more.filterKey === filterKey ? more.groups : GROUPS;
+  const active = [filter.severity, filter.category, filter.scope].filter(Boolean).length;
+  // A list that is filtered from the address must show by what.
+  const [showFilters, setShowFilters] = useState(active > 0);
 
   const all = allFindings(report);
   const found = filterFindings(all, filter);
@@ -46,44 +49,51 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
     }, { replace: true, preventScrollReset: true });
 
   return (
-    <section className="space-y-4" aria-labelledby="findings-title">
-      <h2 id="findings-title" className="text-xl font-semibold">Findings</h2>
-      {all.length === 0 ? <p className="text-sm text-muted-foreground">No findings in this scan.</p> : (
+    <section className="space-y-6" aria-labelledby="findings-title">
+      <h2 id="findings-title" className="text-2xl font-semibold">Findings</h2>
+      {all.length === 0 ? <p className="text-muted-foreground">No findings in this scan.</p> : (
         <>
-          <div className="flex flex-wrap gap-2 print:hidden">
-            <Input
-              type="search" aria-label="Search findings and paths" placeholder="Search findings and paths"
-              value={filter.text} onChange={(e) => set("q", e.target.value)}
-              className="h-9 min-w-[200px] flex-1 bg-card"
-            />
-            <select aria-label="Severity" value={filter.severity} onChange={(e) => set("severity", e.target.value)} className={selectClass}>
-              <option value="">All severities</option>
-              {SEVERITIES.map((s) => <option key={s}>{s}</option>)}
-            </select>
-            <select aria-label="Type" value={filter.category} onChange={(e) => set("type", e.target.value)} className={selectClass}>
-              <option value="">All types</option>
-              {categories.map((c) => <option key={c}>{c}</option>)}
-            </select>
-            {all.some((f) => f.inTests) && (
-              <select aria-label="Files" value={filter.scope} onChange={(e) => set("in", e.target.value)} className={selectClass}>
-                <option value="">All files</option>
-                <option value="production">Without test files</option>
-                <option value="tests">Test files only</option>
-              </select>
-            )}
+          <div className="space-y-3 print:hidden">
+            <div className="flex gap-2">
+              <Input
+                type="search" aria-label="Search findings and paths" placeholder="Search"
+                value={filter.text} onChange={(e) => set("q", e.target.value)} className="min-w-0 flex-1 bg-card"
+              />
+              <Button
+                type="button" variant="outline" aria-expanded={showFilters} aria-controls="finding-filters"
+                onClick={() => setShowFilters(!showFilters)}
+              >
+                <SlidersHorizontal aria-hidden="true" /> Filters{active > 0 && ` (${active})`}
+              </Button>
+            </div>
+            <div id="finding-filters" hidden={!showFilters}>
+              <div className="flex flex-wrap gap-2">
+                <select aria-label="Severity" value={filter.severity} onChange={(e) => set("severity", e.target.value)} className={selectClass}>
+                  <option value="">All severities</option>
+                  {SEVERITIES.map((s) => <option key={s}>{s}</option>)}
+                </select>
+                <select aria-label="Type" value={filter.category} onChange={(e) => set("type", e.target.value)} className={selectClass}>
+                  <option value="">All types</option>
+                  {categories.map((c) => <option key={c}>{c}</option>)}
+                </select>
+                {all.some((f) => f.inTests) && (
+                  <select aria-label="Files" value={filter.scope} onChange={(e) => set("in", e.target.value)} className={selectClass}>
+                    <option value="">All files</option>
+                    <option value="production">Without test files</option>
+                    <option value="tests">Test files only</option>
+                  </select>
+                )}
+              </div>
+            </div>
           </div>
           <p role="status" className="text-sm text-muted-foreground">
             {found.length === all.length
               ? `${plural(all.length, "finding")}, ${plural(groups.length, "kind")}.`
               : `${found.length} of ${plural(all.length, "finding")} match, ${plural(groups.length, "kind")}.`}
           </p>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border border-y border-border">
             {groups.slice(0, limit).map((group) => (
-              <li key={group.key}>
-                {group.items.length === 1
-                  ? <FindingCard finding={group.items[0]} forceOpen={printing} />
-                  : <Group group={group} printing={printing} />}
-              </li>
+              <li key={group.key}><FindingRow group={group} printing={printing} /></li>
             ))}
           </ul>
           <ShowMore
@@ -93,34 +103,5 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
         </>
       )}
     </section>
-  );
-}
-
-function Group({ group, printing }: { group: FindingGroup; printing: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [places, setPlaces] = useState(PLACES);
-  const shown = printing ? group.items.length : places;
-  const files = new Set(group.items.map((item) => item.filePath)).size;
-  return (
-    <details
-      open={open || printing} onToggle={(e) => { if (!printing) setOpen(e.currentTarget.open); }}
-      className="rounded-lg bg-secondary/20 p-3"
-    >
-      <summary className="flex cursor-pointer items-start gap-3">
-        <SeverityBadge severity={group.severity} />
-        <span className="min-w-0 flex-1 text-sm font-semibold">
-          {group.title}
-          <span className="block text-xs font-normal text-muted-foreground">
-            {group.items.length} times in {plural(files, "file")}{group.category && `, ${group.category}`}
-          </span>
-        </span>
-      </summary>
-      {(open || printing) && (
-        <div className="mt-3 space-y-2">
-          {group.items.slice(0, shown).map((item, i) => <FindingCard key={i} finding={item} forceOpen={printing} />)}
-          <ShowMore shown={Math.min(shown, group.items.length)} total={group.items.length} step={PLACES} what="places" onMore={() => setPlaces(places + PLACES)} />
-        </div>
-      )}
-    </details>
   );
 }

@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<Props, State> {
         </div>
 
         <p className="text-sm text-muted-foreground">
-          The rest of the app is still working — use the links at the top to go somewhere else,
+          The rest of the app is still working. Use the links at the top to go somewhere else,
           or try rendering this page again.
         </p>
 

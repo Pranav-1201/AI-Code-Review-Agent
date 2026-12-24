@@ -74,11 +74,9 @@
 		# script-src has no such escape hatch and must not gain one — it is the
 		# directive that actually stops XSS.
 		#
-		# fonts.googleapis.com / fonts.gstatic.com are required by
-		# frontend/src/index.css, which loads Inter and JetBrains Mono.
 		# connect-src 'self' covers both the API and the SSE stream, because
 		# Phase F put them on this same origin.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 		# Do not advertise the server and version.
 		-Server

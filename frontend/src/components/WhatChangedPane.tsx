@@ -61,12 +61,12 @@ export function WhatChangedPane({ changes, patch }: WhatChangedPaneProps) {
           </p>
           <p className="mt-1 text-muted-foreground">
             Each of these had no docstring at all. The inserted text names the symbol and
-            lists its parameters — it records the gap, it does not describe the behaviour.
+            lists its parameters. It records the gap and does not describe the behaviour.
           </p>
           <ul className="mt-2 space-y-1 text-muted-foreground">
             {[...docFunctions, ...docClasses].map((c, i) => (
               <li key={`doc-${i}`}>
-                <code className="text-foreground">{c.name}</code> ({c.target}) — line {c.line}
+                <code className="text-foreground">{c.name}</code> ({c.target}), line {c.line}
               </li>
             ))}
           </ul>
@@ -76,7 +76,7 @@ export function WhatChangedPane({ changes, patch }: WhatChangedPaneProps) {
       {hints.length > 0 && (
         <section>
           <p className="font-medium text-foreground">
-            Added <code>&rarr; None</code> return hints to {count(hints.length, "function", "functions")}.
+            Added <code>-&gt; None</code> return hints to {count(hints.length, "function", "functions")}.
           </p>
           <p className="mt-1 text-muted-foreground">
             These functions never return a value, so the hint states a contract the code
@@ -85,7 +85,7 @@ export function WhatChangedPane({ changes, patch }: WhatChangedPaneProps) {
           <ul className="mt-2 space-y-1 text-muted-foreground">
             {hints.map((c, i) => (
               <li key={`hint-${i}`}>
-                <code className="text-foreground">{c.name}</code> — line {c.line}
+                <code className="text-foreground">{c.name}</code>, line {c.line}
               </li>
             ))}
           </ul>

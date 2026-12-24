@@ -1,5 +1,4 @@
 import { SeverityBadge } from "@/components/SeverityBadge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toSeverity } from "@/lib/response-mapper";
 import type { ChangedFinding, ScanChanges } from "@/lib/types";
 import { plural } from "./views";
@@ -10,25 +9,20 @@ const REASONS: Record<string, string> = {
 };
 
 /** What changed since the previous scan of the same repository. */
-export function ChangesCard({ changes }: { changes: ScanChanges }) {
+export function Changes({ changes }: { changes: ScanChanges }) {
   const { previous } = changes;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Since the previous scan</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Compared with commit <code title={previous.commit_sha}>{previous.commit_sha.slice(0, 7)}</code>
-          {previous.health_score != null && `, which scored ${previous.health_score}`}.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {changes.unreliable.map((reason) => (
-          <p key={reason} role="note" className="text-sm text-warning">{REASONS[reason]}</p>
-        ))}
-        <ChangeList title={plural(changes.new_count, "new finding")} total={changes.new_count} items={changes.new} />
-        <ChangeList title={`${plural(changes.gone_count, "finding")} no longer reported`} total={changes.gone_count} items={changes.gone} />
-      </CardContent>
-    </Card>
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Compared with commit <code title={previous.commit_sha}>{previous.commit_sha.slice(0, 7)}</code>
+        {previous.health_score != null && `, which scored ${previous.health_score}`}.
+      </p>
+      {changes.unreliable.map((reason) => (
+        <p key={reason} role="note" className="text-sm text-warning">{REASONS[reason]}</p>
+      ))}
+      <ChangeList title={plural(changes.new_count, "new finding")} total={changes.new_count} items={changes.new} />
+      <ChangeList title={`${plural(changes.gone_count, "finding")} no longer reported`} total={changes.gone_count} items={changes.gone} />
+    </div>
   );
 }
 
