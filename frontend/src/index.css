@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+@import './assets/fonts/fonts.css';
 
 @tailwind base;
 @tailwind components;
@@ -6,109 +6,78 @@
 
 @layer base {
   /* ------------------------------------------------------------------
-   * F1 — two themes.
+   * Two themes: `:root` is light (navy, ivory, coral), `.dark` is dark
+   * (ink, stone, cobalt). theme-contrast.test.ts and e2e/design.spec.ts
+   * measure them.
    *
-   * `:root` is LIGHT and `.dark` is DARK, which is the shadcn/Tailwind
-   * convention every component under components/ui was already written
-   * against. Before this the dark palette sat on `:root`, so there was
-   * exactly one theme and nowhere to put another.
+   * --primary marks the main action and the current selection, and nothing
+   * else. It is a fill with --primary-foreground on it: coral on ivory is
+   * 2.46:1, too little for text or a thin line. Links have --link, focus has
+   * --ring, bars have --chart.
    *
-   * The hues are shared: green primary, purple accent. Only lightness and
-   * saturation move, so the product looks like itself in both themes.
-   * Light-theme foreground colours are darkened deliberately — 142 72% 50%
-   * is a fine green on near-black and fails contrast on near-white.
+   * --destructive, --high, --warning and --success mean a severity or a score.
    * ------------------------------------------------------------------ */
   :root {
-    --background: 210 20% 98%;
-    --foreground: 220 26% 14%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 220 26% 14%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 26% 14%;
-
-    --primary: 142 68% 26%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 220 16% 93%;
-    --secondary-foreground: 220 26% 20%;
-
-    --muted: 220 16% 94%;
-    --muted-foreground: 220 12% 38%;
-
-    --accent: 262 62% 45%;
-    --accent-foreground: 0 0% 100%;
-
-    --destructive: 0 70% 42%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 220 14% 86%;
-    --input: 220 14% 86%;
-    --ring: 142 68% 26%;
+    --background: 36.5 51.1% 91.2%; /* #F4EBDD */
+    --foreground: 219.5 54.3% 13.7%; /* #101D36 */
+    --card: 38.2 100.0% 97.8%; /* #FFFBF4 */
+    --primary: 7.5 100.0% 65.5%; /* #FF654F */
+    --primary-foreground: 219.5 54.3% 13.7%; /* #101D36 */
+    --secondary: 38.7 42.5% 85.7%; /* #EADFCB */
+    --secondary-foreground: 219.5 54.3% 13.7%; /* #101D36 */
+    --muted: 38.7 42.5% 85.7%; /* #EADFCB */
+    --muted-foreground: 223.3 19.1% 36.9%; /* #4C5670 */
+    --accent: 38.7 42.5% 85.7%; /* #EADFCB */
+    --accent-foreground: 219.5 54.3% 13.7%; /* #101D36 */
+    --destructive: 341.3 80.8% 32.7%; /* #97103A */
+    --destructive-foreground: 38.2 100.0% 97.8%; /* #FFFBF4 */
+    --high: 22.6 93.7% 31.2%; /* #9A3D05 */
+    --warning: 43.3 100.0% 22.5%; /* #735300 */
+    --success: 144.5 55.0% 25.3%; /* #1D643A */
+    --link: 8.4 66.5% 39.8%; /* #A93522 */
+    --chart: 220.9 40.3% 41.4%; /* #3F5A94 */
+    --border: 37.5 35.6% 82.4%; /* #E2D6C2 */
+    --input: 40.6 12.2% 50.0%; /* #8F8570 */
+    --ring: 219.5 54.3% 13.7%; /* #101D36 */
 
     --radius: 0.5rem;
-
-
-    --warning: 32 90% 33%;
-    --warning-foreground: 0 0% 100%;
-    --info: 205 82% 34%;
-    --info-foreground: 0 0% 100%;
-    --success: 142 68% 26%;
-    --success-foreground: 0 0% 100%;
-
-    /* Chart series are read against the card, not as text, so they keep more
-     * saturation than the foreground tokens — but still darkened enough to
-     * stay legible on white. */
   }
 
   .dark {
-    --background: 220 20% 7%;
-    --foreground: 210 20% 92%;
-
-    --card: 220 18% 10%;
-    --card-foreground: 210 20% 92%;
-
-    --popover: 220 18% 10%;
-    --popover-foreground: 210 20% 92%;
-
-    --primary: 142 72% 50%;
-    --primary-foreground: 220 20% 7%;
-
-    --secondary: 220 16% 16%;
-    --secondary-foreground: 210 20% 85%;
-
-    --muted: 220 14% 14%;
-    --muted-foreground: 215 15% 55%;
-
-    --accent: 262 80% 60%;
-    --accent-foreground: 210 20% 95%;
-
-    /* Was `0 72% 55%` with a `210 20% 95%` foreground: 3.91:1, below WCAG
-     * AA for text, on every destructive button in the app. Found by the
-     * contrast audit added with F1, not by looking at it.
-     *
-     * White text alone was not enough (4.38:1 at 55%). Two points darker
-     * gives 4.60:1 for the text while keeping the red itself at 3.87:1
-     * against the card, which `text-destructive` needs. Darkening further
-     * would fix the button and start failing the text. */
-    --destructive: 0 72% 53%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 220 14% 18%;
-    --input: 220 14% 18%;
-    --ring: 142 72% 50%;
+    --background: 225.0 11.1% 7.1%; /* #101114 */
+    --foreground: 210.0 12.5% 90.6%; /* #E4E7EA */
+    --card: 220.0 11.5% 10.2%; /* #17191D */
+    --primary: 224.9 100.0% 57.1%; /* #245BFF */
+    --primary-foreground: 0.0 0.0% 100.0%; /* #FFFFFF */
+    --secondary: 220.0 11.7% 15.1%; /* #22252B */
+    --secondary-foreground: 210.0 12.5% 90.6%; /* #E4E7EA */
+    --muted: 220.0 11.7% 15.1%; /* #22252B */
+    --muted-foreground: 217.5 4.1% 62.0%; /* #9A9DA2 */
+    --accent: 220.0 11.7% 15.1%; /* #22252B */
+    --accent-foreground: 210.0 12.5% 90.6%; /* #E4E7EA */
+    --destructive: 348.2 100.0% 71.0%; /* #FF6B88 */
+    --destructive-foreground: 225.0 11.1% 7.1%; /* #101114 */
+    --high: 22.4 100.0% 70.0%; /* #FF9F66 */
+    --warning: 45.5 73.2% 59.0%; /* #E3BE4A */
+    --success: 144.8 50.0% 59.2%; /* #63CB8E */
+    --link: 225.8 100.0% 74.3%; /* #7C9BFF */
+    --chart: 223.4 33.7% 66.3%; /* #8C9CC6 */
+    --border: 220.0 9.7% 18.2%; /* #2A2D33 */
+    --input: 220.0 6.5% 45.3%; /* #6C717B */
+    --ring: 225.8 100.0% 74.3%; /* #7C9BFF */
 
     --radius: 0.5rem;
+  }
 
-
-    --warning: 38 92% 50%;
-    --warning-foreground: 220 20% 7%;
-    --info: 200 80% 55%;
-    --info-foreground: 220 20% 7%;
-    --success: 142 72% 50%;
-    --success-foreground: 220 20% 7%;
-
+  /* The light theme's top bar is navy, so what is in it needs its own tokens. */
+  :root:not(.dark) .site-header {
+    --background: 219.5 54.3% 13.7%; /* #101D36 */
+    --foreground: 36.5 51.1% 91.2%; /* #F4EBDD */
+    --card: 219.5 54.3% 13.7%; /* #101D36 */
+    --muted-foreground: 220.9 19.0% 77.3%; /* #BAC1D0 */
+    --secondary: 220.8 41.7% 24.9%; /* #25365A */
+    --border: 221.5 36.9% 29.2%; /* #2F4066 */
+    --ring: 36.5 51.1% 91.2%; /* #F4EBDD */
   }
 }
 
@@ -119,11 +88,14 @@
 
   body {
     @apply bg-background text-foreground font-sans;
-    font-family: 'Inter', system-ui, sans-serif;
   }
 
-  code, pre, .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+  h1, h2, h3 {
+    @apply font-display;
+  }
+
+  code, pre {
+    @apply font-mono;
   }
 
   @media (prefers-reduced-motion: reduce) {
