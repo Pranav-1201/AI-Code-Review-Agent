@@ -1,4 +1,4 @@
-import { fromFileIssue, type FindingView } from "./findings";
+import { fromFileIssue, shortTitle, type FindingView } from "./findings";
 import type { ScanReport, Severity } from "./types";
 
 /** Worst first. */
@@ -44,21 +44,23 @@ const withoutMeasurements = (title: string) =>
 /**
  * The same finding in many places is one entry with a list of places. Numbers
  * do not tell two apart: "complexity (35)" and "complexity (12)" are one kind.
+ * Nor does what follows the first statement. Each place still has its whole text.
  */
 export function groupFindings(findings: FindingView[]): FindingGroup[] {
   const groups = new Map<string, FindingGroup>();
   for (const finding of findings) {
-    const general = finding.title.replace(NUMBER, "N");
+    const title = shortTitle(finding.title);
+    const general = title.replace(NUMBER, "N");
     const key = [finding.severity, finding.category, general].join("\n");
     const group = groups.get(key);
     if (!group) {
       groups.set(key, {
-        key, title: finding.title, severity: finding.severity,
+        key, title, severity: finding.severity,
         category: finding.category, items: [finding],
       });
       continue;
     }
-    if (group.title !== finding.title) group.title = withoutMeasurements(finding.title);
+    if (group.title !== title) group.title = withoutMeasurements(title);
     group.items.push(finding);
   }
   return [...groups.values()].sort((a, b) =>

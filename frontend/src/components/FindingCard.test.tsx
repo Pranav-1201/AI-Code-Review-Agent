@@ -20,17 +20,17 @@ const full: FindingView = {
 };
 
 describe("FindingCard", () => {
-  it("is collapsed by default, showing identity but not the explanation", () => {
+  it("is collapsed by default, showing what, how bad and where, and nothing else", () => {
     render(<FindingCard finding={full} />);
 
     // Visible while collapsed: what it is, how bad, and where.
     expect(screen.getByText("Command Injection")).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
     expect(screen.getByText("backend/app/runner.py:42")).toBeInTheDocument();
-    expect(screen.getByText("Untrusted input")).toBeInTheDocument();
-    expect(screen.getByText("90% confidence")).toBeInTheDocument();
 
     // Hidden until asked for.
+    expect(screen.queryByText("Untrusted input")).toBeNull();
+    expect(screen.queryByText("90% confidence")).toBeNull();
     expect(screen.queryByText(/Attackers could run unauthorized utilities/)).toBeNull();
     expect(screen.queryByText(/Use subprocess.run/)).toBeNull();
   });
@@ -52,6 +52,16 @@ describe("FindingCard", () => {
     expect(screen.getByText(/Attackers could run unauthorized utilities/)).toBeInTheDocument();
     expect(screen.getByText(/Use subprocess.run/)).toBeInTheDocument();
     expect(screen.getByText(/subprocess.run\(cmd, shell=True\)/)).toBeInTheDocument();
+    expect(screen.getByText("Untrusted input")).toBeInTheDocument();
+    expect(screen.getByText("90% confidence")).toBeInTheDocument();
+  });
+
+  it("shortens a long message in the list and keeps all of it inside", () => {
+    const title = "Low cohesion (0.00 < 0.40). Its functions barely share state. Consider splitting.";
+    render(<FindingCard finding={{ title, severity: "Low" }} />);
+    expect(screen.queryByText(title)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Low cohesion (0.00 < 0.40)" }));
+    expect(screen.getByText(title)).toBeInTheDocument();
   });
 
   it("renders no expand control when there is nothing to expand", () => {
@@ -62,7 +72,7 @@ describe("FindingCard", () => {
   });
 
   it("shows a confidence of 0 rather than hiding it", () => {
-    render(<FindingCard finding={{ ...full, confidence: 0 }} />);
+    render(<FindingCard finding={{ ...full, confidence: 0 }} forceOpen />);
 
     expect(screen.getByText("0% confidence")).toBeInTheDocument();
   });

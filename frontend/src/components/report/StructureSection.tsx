@@ -2,12 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { DependencyGraphView } from "@/components/DependencyGraphView";
+import { Disclosure } from "@/components/Disclosure";
 import { ShowMore } from "@/components/ShowMore";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ScanReport } from "@/lib/types";
 import { plural, viewLink } from "./views";
 
 const ROWS = 10;
+const FIRST = 5;
 
 interface Row {
   path: string;
@@ -36,6 +37,7 @@ function Bars({ rows, unit, known }: { rows: Row[]; unit: (n: number) => string;
 }
 
 export function StructureSection({ report }: { report: ScanReport }) {
+  const [rows, setRows] = useState(FIRST);
   const known = new Set(report.files.map((f) => f.path));
   const complex = report.files
     .filter((f) => f.fileType === "production" && f.maxCyclomaticComplexity > 0)
@@ -53,44 +55,36 @@ export function StructureSection({ report }: { report: ScanReport }) {
     .slice(0, ROWS);
 
   return (
-    <section className="space-y-6" aria-labelledby="structure-title">
-      <h2 id="structure-title" className="text-xl font-semibold">Structure</h2>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Most complex files</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Cyclomatic complexity of the worst function in each production file. Above 10 is hard to test.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {complex.length > 0 ? <Bars rows={complex} unit={(n) => `complexity ${n}`} known={known} />
-              : <p className="text-sm text-muted-foreground">Not measured for these files.</p>}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Most imported modules</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              How many files of this repository import each module, its own or from a package.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {imported.length > 0 ? <Bars rows={imported} unit={(n) => `imported by ${plural(n, "file")}`} known={known} />
-              : <p className="text-sm text-muted-foreground">No imports between files were found.</p>}
-          </CardContent>
-        </Card>
+    <section className="space-y-10" aria-labelledby="structure-title">
+      <h2 id="structure-title" className="text-2xl font-semibold">Structure</h2>
+      <div className="space-y-5">
+        <div>
+          <h3 className="text-lg font-semibold">Most complex files</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            The worst function in each file, by its number of separate paths. Above 10 is hard to test.
+          </p>
+        </div>
+        {complex.length > 0 ? <Bars rows={complex.slice(0, rows)} unit={(n) => `complexity ${n}`} known={known} />
+          : <p className="text-sm text-muted-foreground">Not measured for these files.</p>}
+        <ShowMore shown={Math.min(rows, complex.length)} total={complex.length} step={FIRST} what="files" onMore={() => setRows(ROWS)} />
       </div>
 
-      {/* The labels cannot be read on a phone. The list above says the same. */}
-      {imported.length > 0 && (
-        <Card className="hidden md:block">
-          <CardHeader><CardTitle className="text-lg">Import graph</CardTitle></CardHeader>
-          <CardContent><DependencyGraphView graph={report.dependency_graph} /></CardContent>
-        </Card>
-      )}
-
-      <Duplicates report={report} />
+      <div className="border-t border-border">
+        <Disclosure title="Most imported modules">
+          <p className="mb-5 text-sm text-muted-foreground">
+            How many files of this repository import each module, its own or from a package.
+          </p>
+          {imported.length > 0 ? <Bars rows={imported} unit={(n) => `imported by ${plural(n, "file")}`} known={known} />
+            : <p className="text-sm text-muted-foreground">No imports between files were found.</p>}
+        </Disclosure>
+        {/* The labels cannot be read on a phone. The list above says the same. */}
+        {imported.length > 0 && (
+          <Disclosure title="Import graph" className="hidden md:block">
+            <DependencyGraphView graph={report.dependency_graph} />
+          </Disclosure>
+        )}
+        <Duplicates report={report} />
+      </div>
     </section>
   );
 }
@@ -100,27 +94,20 @@ function Duplicates({ report }: { report: ScanReport }) {
   const pairs = [...(report.duplicates ?? [])].sort((a, b) => b.similarity - a.similarity).slice(0, 50);
   const total = report.duplicateCount ?? pairs.length;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Duplicated code</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          {total === 0 ? "No two files share a large block of code."
-            : `${plural(total, "pair")} of files share code.${total > pairs.length ? ` The ${pairs.length} most similar are listed.` : ""}`}
-        </p>
-      </CardHeader>
-      {pairs.length > 0 && (
-        <CardContent>
-          <ul className="divide-y divide-border/50">
-            {pairs.slice(0, limit).map((pair) => (
-              <li key={`${pair.file1}\n${pair.file2}`} className="flex items-center gap-4 py-2">
-                <span className="w-12 shrink-0 font-mono text-sm font-bold">{Math.round(pair.similarity)}%</span>
-                <span className="min-w-0 break-all font-mono text-xs">{pair.file1}<br />{pair.file2}</span>
-              </li>
-            ))}
-          </ul>
-          <ShowMore shown={Math.min(limit, pairs.length)} total={pairs.length} step={ROWS} what="pairs" onMore={() => setLimit(limit + ROWS)} />
-        </CardContent>
-      )}
-    </Card>
+    <Disclosure title="Duplicated code" hint={total === 0 ? "none" : plural(total, "pair")}>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {total === 0 ? "No two files share a large block of code."
+          : `${plural(total, "pair")} of files share code.${total > pairs.length ? ` The ${pairs.length} most similar are listed.` : ""}`}
+      </p>
+      <ul className="divide-y divide-border">
+        {pairs.slice(0, limit).map((pair) => (
+          <li key={`${pair.file1}\n${pair.file2}`} className="flex items-center gap-4 py-3">
+            <span className="w-12 shrink-0 font-mono text-sm font-bold">{Math.round(pair.similarity)}%</span>
+            <span className="min-w-0 break-all font-mono text-xs">{pair.file1}<br />{pair.file2}</span>
+          </li>
+        ))}
+      </ul>
+      <ShowMore shown={Math.min(limit, pairs.length)} total={pairs.length} step={ROWS} what="pairs" onMore={() => setLimit(limit + ROWS)} />
+    </Disclosure>
   );
 }

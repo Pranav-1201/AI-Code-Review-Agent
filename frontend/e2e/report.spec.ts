@@ -3,6 +3,8 @@ import { mockBackend } from "./fixtures";
 
 /** Phase 5's limit. The old pages reached 41,711 px on the same repository. */
 const MAX_HEIGHT = 6000;
+/** Phase 6: what a reader sees first is short. Before, up to 3,703 px on a phone. */
+const FIRST_HEIGHT = 2000;
 const VIEWS = ["summary", "findings", "files", "dependencies", "structure"];
 
 const size = (page: Page) => page.evaluate(() => {
@@ -22,7 +24,12 @@ for (const example of ["click", "express"]) {
       }
       const { overflow, height } = await size(page);
       expect(overflow, `${view} overflows sideways`).toBeLessThanOrEqual(1);
-      expect(height, `${view} is too tall`).toBeLessThanOrEqual(MAX_HEIGHT);
+      expect(height, `${view} shows too much at once`).toBeLessThanOrEqual(FIRST_HEIGHT);
+      await page.locator("main details").evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+      await page.waitForTimeout(100);
+      const opened = await size(page);
+      expect(opened.overflow, `${view} overflows sideways when all is open`).toBeLessThanOrEqual(1);
+      expect(opened.height, `${view} is too tall`).toBeLessThanOrEqual(MAX_HEIGHT);
     }
   });
 }
@@ -37,6 +44,20 @@ test("a scan gets an address at once, and the report survives a reload", async (
   await expect(page.getByRole("heading", { name: "Findings", level: 2 })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/r\/e2e-scan-1$/);
+});
+
+test("the menus stay on the screen", async ({ page }) => {
+  await page.goto("/example/click");
+  for (const [button, items] of [["More actions", 4], ["More", 2], [/Colour theme/, 3]] as const) {
+    const trigger = page.getByRole("button", { name: button, exact: true });
+    await trigger.click();
+    const entries = trigger.locator("xpath=following-sibling::div").locator("a, button");
+    await expect(entries).toHaveCount(items);
+    for (const entry of await entries.all()) await expect(entry).toBeInViewport({ ratio: 1 });
+    // A click elsewhere closes it.
+    await page.mouse.click(4, 500);
+    await expect(entries).toHaveCount(0);
+  }
 });
 
 test("a finding opens from the keyboard", async ({ page }) => {

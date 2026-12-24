@@ -1,3 +1,4 @@
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -8,8 +9,9 @@ import type { ScanReport } from "@/lib/types";
 import { FileDetails } from "./FileDetails";
 import { plural, scoreClass, viewLink } from "./views";
 
-const STEP = 50;
+const STEP = 15;
 
+/** The list of files, or the one file that the address names. */
 export function FilesSection({ report }: { report: ScanReport }) {
   const [params] = useSearchParams();
   const [text, setText] = useState("");
@@ -22,51 +24,52 @@ export function FilesSection({ report }: { report: ScanReport }) {
   }, [report, text, sort]);
 
   const asked = params.get("file");
-  const file = asked === null ? files[0] : report.files.find((f) => f.path === asked);
+  if (asked !== null) {
+    const file = report.files.find((f) => f.path === asked);
+    return (
+      <section className="space-y-6" aria-label="File">
+        <Link to={viewLink("files")} className="inline-flex min-h-6 items-center gap-2 text-sm text-link underline-offset-2 hover:underline">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All files
+        </Link>
+        {file ? <FileDetails key={file.path} report={report} file={file} />
+          : <p className="text-muted-foreground">This report has no file named {asked}.</p>}
+      </section>
+    );
+  }
 
   return (
-    <section className="space-y-4" aria-labelledby="files-title">
-      <h2 id="files-title" className="text-xl font-semibold">Files</h2>
-      <div className="grid gap-6 lg:grid-cols-4">
-        <div className="min-w-0 space-y-3">
-          <Input
-            type="search" aria-label="Search files" placeholder="Search files" value={text}
-            onChange={(e) => { setText(e.target.value); setLimit(STEP); }} className="h-9 bg-card"
-          />
-          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
-            <span role="status">{plural(files.length, "file")}</span>
-            <select
-              aria-label="Sort files by" value={sort} onChange={(e) => setSort(e.target.value as FileSortMode)}
-              className="h-8 rounded-md border border-border bg-card px-2 text-xs"
-            >
-              {FILE_SORT_MODES.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
-            </select>
-          </div>
-          <ul className="max-h-72 space-y-1 overflow-y-auto lg:max-h-[65vh]">
-            {files.slice(0, limit).map((f) => (
-              <li key={f.path}>
-                <Link
-                  to={viewLink("files", { file: f.path })} preventScrollReset
-                  aria-current={f === file ? "true" : undefined}
-                  className="group flex min-h-8 items-center gap-2 rounded-md px-2 py-1 hover:bg-secondary aria-[current]:bg-primary aria-[current]:text-primary-foreground"
-                >
-                  <span className="min-w-0 flex-1 break-all font-mono text-xs">{f.path}</span>
-                  {f.fileType === "test" && <span className="text-[10px] text-muted-foreground group-aria-[current]:text-primary-foreground">test</span>}
-                  <span className={`font-mono text-xs font-bold ${scoreClass(f.score)} group-aria-[current]:text-primary-foreground`}>{f.score}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <ShowMore shown={Math.min(limit, files.length)} total={files.length} step={STEP} what="files" onMore={() => setLimit(limit + STEP)} />
-        </div>
-        <div className="min-w-0 lg:col-span-3">
-          {file
-            ? <FileDetails key={file.path} report={report} file={file} />
-            : <p className="text-sm text-muted-foreground">
-                {asked === null ? "No file matches." : `This report has no file named ${asked}.`}
-              </p>}
-        </div>
+    <section className="space-y-6" aria-labelledby="files-title">
+      <h2 id="files-title" className="text-2xl font-semibold">Files</h2>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          type="search" aria-label="Search files" placeholder="Search" value={text}
+          onChange={(e) => { setText(e.target.value); setLimit(STEP); }} className="min-w-0 bg-card sm:flex-1"
+        />
+        <select
+          aria-label="Sort files by" value={sort} onChange={(e) => setSort(e.target.value as FileSortMode)}
+          className="h-10 rounded-md border border-input bg-card px-3 text-sm"
+        >
+          {FILE_SORT_MODES.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
+        </select>
       </div>
+      <p role="status" className="text-sm text-muted-foreground">
+        {files.length === 0 ? "No file matches." : `${plural(files.length, "file")}. The number is the file's score out of 100.`}
+      </p>
+      {files.length > 0 && (
+        <ul className="divide-y divide-border border-y border-border">
+          {files.slice(0, limit).map((f) => (
+            <li key={f.path}>
+              <Link to={viewLink("files", { file: f.path })} className="flex min-h-12 items-center gap-4 py-2 hover:text-link">
+                <span className={`w-8 shrink-0 font-mono font-bold ${scoreClass(f.score)}`}>{f.score}</span>
+                <span className="min-w-0 flex-1 break-all font-mono text-sm">{f.path}</span>
+                {f.fileType === "test" && <span className="text-xs text-muted-foreground">test</span>}
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ShowMore shown={Math.min(limit, files.length)} total={files.length} step={STEP * 2} what="files" onMore={() => setLimit(limit + STEP * 2)} />
     </section>
   );
 }

@@ -1,6 +1,7 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sun } from "lucide-react";
+
+import { Menu, menuItem } from "@/components/Menu";
 import { useTheme, type Theme } from "@/context/ThemeContext";
-import { cn } from "@/lib/utils";
 
 const OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "Light", icon: Sun },
@@ -9,45 +10,32 @@ const OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
 ];
 
 /**
- * Three explicit states rather than a two-way switch.
- *
- * A plain toggle cannot express "follow my system", so the moment the OS
- * flips at sunset the user has no way to say they wanted that. Naming
- * System as its own option is also the only way to make the default
- * legible — otherwise it looks like the app simply guessed.
+ * One button with three choices behind it. "System" is a choice of its own: a
+ * switch between two cannot say "follow my computer".
  */
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
-
+  const { icon: Current, label } = OPTIONS.find((option) => option.value === theme)!;
   return (
-    <div
-      role="radiogroup"
-      aria-label="Colour theme"
-      className="flex items-center gap-0.5 rounded-md border border-border/50 p-0.5"
+    <Menu
+      label={`Colour theme: ${label}`} align="right"
+      button={<Current className="h-4 w-4" aria-hidden="true" />}
+      buttonClassName="-mr-3 flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
     >
-      {OPTIONS.map(({ value, label, icon: Icon }) => {
-        const active = theme === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={label}
-            title={`${label} theme`}
-            onClick={(event) => setTheme(value, event.currentTarget)}
-            className={cn(
-              "rounded p-1.5 transition-colors focus-visible:outline-none",
-              "focus-visible:ring-2 focus-visible:ring-ring",
-              active
-                ? "bg-secondary text-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
-            )}
-          >
-            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        );
-      })}
-    </div>
+      {(close) => (
+        <div role="radiogroup" aria-label="Colour theme">
+          {OPTIONS.map(({ value, label: name, icon: Icon }) => (
+            <button
+              key={value} type="button" role="radio" aria-checked={theme === value}
+              onClick={() => setTheme(value, close())} className={menuItem}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span className="flex-1">{name}</span>
+              {theme === value && <Check className="h-4 w-4" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </Menu>
   );
 }

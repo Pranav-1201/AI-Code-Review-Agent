@@ -33,6 +33,31 @@ export interface FindingView {
 }
 
 /**
+ * The first statement of a message, for lists: "High cyclomatic complexity (19)".
+ * It ends at a full stop, a colon or "which", outside brackets and quotes, when
+ * a real clause follows. "Unused import: os" stays whole.
+ */
+export function shortTitle(message: string): string {
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < message.length; i++) {
+    const char = message[i];
+    if (quote) {
+      if (char === quote) quote = "";
+      continue;
+    }
+    if (char === '"' || char === "`") quote = char;
+    else if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char)) depth--;
+    else if (depth === 0 && i >= 12) {
+      const end = /^(?:\. (?=[A-Z])|: | which )(.*)/s.exec(message.slice(i));
+      if (end && end[1].split(" ").length >= 3) return message.slice(0, i);
+    }
+  }
+  return message.replace(/\.$/, "");
+}
+
+/**
  * The shape the backend emitted before J2: "Line 42" or
  * "Line 481 indicates: Command Injection". 523 cached scans still contain it
  * and the server still serves them, so it is filtered here rather than rendered.

@@ -1,5 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mockBackend } from "./fixtures";
+
+const chooseTheme = async (page: Page, name: "Light" | "Dark" | "System") => {
+  await page.getByRole("button", { name: /Colour theme/ }).click();
+  await page.getByRole("radio", { name }).click();
+};
 
 test("fonts come from this site and nothing is asked of another one", async ({ page, baseURL }) => {
   const elsewhere: string[] = [];
@@ -72,12 +77,16 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /^((?!dark).)*$/);
-      await page.locator("details").evaluateAll((all) => all.slice(0, 3).forEach((d) => { (d as HTMLDetailsElement).open = true; }));
-      for (const closed of (await page.locator("main button[aria-expanded=false]").all()).slice(0, 2)) await closed.click();
+      await page.locator("details").evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+      // The menu of actions, and the first explanations.
+      await page.locator("main button[aria-expanded=false]").evaluateAll((all) => all.slice(0, 6).forEach((b) => (b as HTMLElement).click()));
       expect(await page.evaluate(unreadable), path).toEqual([]);
     }
 
-    await page.goto("/r/e2e-scan-1?view=files");
+    await page.goto("/r/e2e-scan-1?view=files&file=src/app.py");
+    await page.getByText("About this file").click();
+    await page.getByText("Code and suggested edits").click();
+    await page.getByRole("button", { name: /Colour theme/ }).click();
     for (const tab of ["Original", "Suggested edits", "What changed"]) {
       await page.getByRole("tab", { name: tab }).click();
       const pane = page.getByRole("tabpanel", { name: tab });
@@ -117,26 +126,31 @@ test("a change of theme spreads from the button, and the last click wins", async
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await page.addInitScript(countTransitions);
   await page.goto("/example/click");
-  await page.getByRole("radio", { name: "Dark" }).click();
+  await chooseTheme(page, "Dark");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect.poll(() => page.evaluate(() => document.getAnimations()
     .some((a) => (a.effect as KeyframeEffect).pseudoElement === "::view-transition-new(root)"))).toBe(true);
   // Not waiting for the end of one before the next.
-  await page.getByRole("radio", { name: "Light" }).click();
-  await page.getByRole("radio", { name: "Dark" }).click();
+  await chooseTheme(page, "Light");
+  await chooseTheme(page, "Dark");
   await expect(page.locator("html")).toHaveClass(/dark/);
   expect(await page.evaluate(transitions)).toBe(3);
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
   // "System" is light here. Choosing light after it changes no colour.
-  await page.getByRole("radio", { name: "System" }).click();
-  await page.getByRole("radio", { name: "Light" }).click();
+  await chooseTheme(page, "System");
+  await chooseTheme(page, "Light");
   expect(await page.evaluate(transitions)).toBe(4);
   // Two clicks before the browser has taken its first picture.
-  await page.evaluate(() => {
-    for (const name of ["Dark", "Light"]) document.querySelector<HTMLElement>(`[aria-label="${name}"]`)!.click();
+  await page.evaluate(async () => {
+    for (const choice of [1, 0]) {
+      document.querySelector<HTMLElement>('[aria-label^="Colour theme:"]')!.click();
+      await Promise.resolve();
+      document.querySelectorAll<HTMLElement>("[role=radio]")[choice].click();
+      await Promise.resolve();
+    }
   });
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
-  await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Colour theme: Light" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   expect(errors).toEqual([]);
 });
@@ -145,10 +159,10 @@ test("nothing moves for a reader who asked for less motion, or when the system c
   await page.addInitScript(countTransitions);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.goto("/example/click");
-  await page.getByRole("radio", { name: "Dark" }).click();
+  await chooseTheme(page, "Dark");
   await expect(page.locator("html")).toHaveClass(/dark/);
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
-  await page.getByRole("radio", { name: "System" }).click();
+  await chooseTheme(page, "System");
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
   await expect(page.locator("html")).toHaveClass(/dark/);
   expect(await page.evaluate(transitions)).toBe(0);

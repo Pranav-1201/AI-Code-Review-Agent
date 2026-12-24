@@ -36,12 +36,11 @@ export default function MyScans() {
   };
 
   return (
-    <section className="mx-auto max-w-4xl space-y-6">
+    <section className="mx-auto max-w-4xl space-y-10">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">My scans</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The scans started in this browser. The list is stored here and not on a server account, so
-          clearing this site's data empties it. The report links keep working.
+          This list is stored in this browser only. The report links work everywhere.
         </p>
       </div>
       {error ? (
@@ -63,9 +62,9 @@ export default function MyScans() {
                 </span>
                 <span className="min-w-0">
                   <span className="block break-all font-semibold">{repoTitle(row.repo ?? "")}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {row.timestamp && `${new Date(row.timestamp).toLocaleString()}, `}
-                    {row.commit_sha && <>commit <code>{row.commit_sha.slice(0, 7)}</code>, </>}
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    {row.timestamp && `${new Date(row.timestamp).toLocaleDateString(undefined, { dateStyle: "medium" })}, `}
+                    {row.commit_sha && <span className="hidden sm:inline">commit <code>{row.commit_sha.slice(0, 7)}</code>, </span>}
                     {describe(row)}
                   </span>
                 </span>

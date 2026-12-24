@@ -1341,3 +1341,29 @@ are exact, and the ink starts after 18 to 78 ms.
 
 **Accepted cost.** The edge is an outline without the bleeding pigment of the
 WebGL version. A browser without View Transitions changes at once.
+
+## D48 — A screen shows its main point, and the rest opens on a click
+
+**Date:** 2026-12-24 · **Decided by:** Pranav, who found the first version of
+Phase 6 too full and hard to understand. The arrangement is by Claude Opus 5.6
+session `8e63d526`.
+
+**Decision.** Every screen answers one question. What supports the answer is in a
+row that opens (`Disclosure`) or a small panel behind a button (`Menu`). Nothing
+was removed, and paper still gets every finding with its explanation.
+
+- Summary: the score, three things to fix, and one button to all findings.
+- Findings: a plain list with short titles. The labels, the whole message, the
+  reason, the code and the link are inside. The filters open with one button.
+- Files: the list, or one file, not both next to each other.
+- Dependencies: packages with a known problem. Structure: the five most complex files.
+- `shortTitle` cuts a message after its first statement. Findings that differ only
+  after it are one kind now, so click's 40 findings are 7 kinds, not 8.
+
+**What must stay visible.** A fold must not hide bad news. The summary names
+critical findings, also when only test files have them, and packages with known
+vulnerabilities. Dependencies says when a package could not be checked. An address
+with a filter opens with its filters showing.
+
+**Accepted cost.** The line on the repository's host, and the labels of a finding,
+are one click further away than before.

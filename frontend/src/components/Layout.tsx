@@ -18,7 +18,7 @@ export function Layout({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <header className="site-header sticky top-0 z-10 border-b border-border bg-background px-4 text-foreground print:hidden sm:px-6">
-        <div className="mx-auto flex min-h-12 max-w-6xl flex-wrap items-center sm:gap-x-2">
+        <div className="mx-auto flex min-h-14 max-w-4xl flex-wrap items-center sm:gap-x-2">
           <NavLink to="/" end className="mr-auto flex min-h-10 items-center font-display text-lg font-bold">{SITE_NAME}</NavLink>
           <nav aria-label="Main">
             <ul className="flex">
@@ -30,7 +30,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <ThemeToggle />
         </div>
       </header>
-      <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-8 focus:outline-none sm:px-6">
+      <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-10 focus:outline-none sm:px-6 sm:py-14">
         {children}
       </main>
     </div>

@@ -8,9 +8,10 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `8e63d526` · **Branch at handover:** `phase-6/design-system`, local only,
 not pushed.
 
-**2026-12-24 — Phase 6 (Design system) is built and passes locally.** Decision D47
-has the reasons. Pranav has not reviewed the screenshots yet, and the plan makes
-that a condition of the phase.
+**2026-12-24 — Phase 6 (Design system) is built and passes locally.** Decisions D47
+and D48 have the reasons. Pranav likes the colours and the type, and found the first
+version too full. The screens were made simpler (D48). He has not reviewed that
+version yet, and the plan makes his review a condition of the phase.
 
 - Two themes as tokens in `index.css`, fonts served from this site, a new icon.
 - Changing the theme spreads like ink from the button, without a new package.
@@ -22,8 +23,8 @@ that a condition of the phase.
 - The name is still "AI Code Review". Phase 7 changes `SITE_NAME`; run
   `node scripts/brand.mjs` in `frontend/` after it.
 
-Measured this session: pytest **756 passed / 8 skipped**, vitest **239 passed /
-21 files**, lint 0, `tsc -b` exit 0, Playwright **48 passed**, both benchmark
+Measured this session: pytest **756 passed / 8 skipped**, vitest **255 passed /
+21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 
 **Next:** Pranav's review of the screenshots, then push, pull request and merge
