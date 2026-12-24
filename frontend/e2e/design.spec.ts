@@ -19,9 +19,10 @@ test("fonts come from this site and nothing is asked of another one", async ({ p
 /**
  * Text below WCAG AA as the browser paints it. theme-contrast.test.ts measures
  * the tokens. It cannot see a tint, an opacity, or a token on a surface that
- * nobody expected.
+ * nobody expected. On paper a browser leaves out every background, except where
+ * print-color-adjust says exact.
  */
-function unreadable(): string[] {
+function unreadable(onPaper = false): string[] {
   type Colour = [number, number, number, number];
   const parse = (text: string): Colour => {
     const [r = 0, g = 0, b = 0, a = 1] = (text.match(/[\d.]+/g) ?? ["0", "0", "0", "0"]).map(Number);
@@ -46,7 +47,7 @@ function unreadable(): string[] {
     let opacity = 1;
     for (const at of chain) {
       const style = getComputedStyle(at);
-      background = over(parse(style.backgroundColor), background);
+      if (!onPaper || style.printColorAdjust === "exact") background = over(parse(style.backgroundColor), background);
       opacity *= Number(style.opacity);
     }
     const style = getComputedStyle(element);
@@ -88,6 +89,19 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("all text can be read on paper, printed from the dark theme too", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/example/click");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByText("Critical", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(unreadable, true)).toEqual([]);
+  // A bar is nothing but its background.
+  const bars = page.getByRole("progressbar").locator("> *");
+  expect(await bars.evaluateAll((all) => all.map((bar) => getComputedStyle(bar).printColorAdjust))).toEqual(Array(4).fill("exact"));
+});
+
 /** Counts the transitions of the page. */
 const countTransitions = () => {
   const counter = window as unknown as { transitions: number };
@@ -117,6 +131,13 @@ test("a change of theme spreads from the button, and the last click wins", async
   await page.getByRole("radio", { name: "System" }).click();
   await page.getByRole("radio", { name: "Light" }).click();
   expect(await page.evaluate(transitions)).toBe(4);
+  // Two clicks before the browser has taken its first picture.
+  await page.evaluate(() => {
+    for (const name of ["Dark", "Light"]) document.querySelector<HTMLElement>(`[aria-label="${name}"]`)!.click();
+  });
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
   expect(errors).toEqual([]);
 });
 

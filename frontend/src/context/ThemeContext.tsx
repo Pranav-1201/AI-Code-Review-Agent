@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -88,13 +89,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => query.removeEventListener("change", onChange as EventListener);
   }, []);
 
+  const newest = useRef(theme);
   const setTheme = useCallback((next: Theme, from?: Element) => {
-    const resolved = next === "system" ? (systemDark ? "dark" : "light") : next;
-    if (from && resolved !== resolvedTheme) {
+    const resolve = (asked: Theme) => (asked === "system" ? (systemDark ? "dark" : "light") : asked);
+    const before = resolve(newest.current);
+    newest.current = next;
+    if (from && resolve(next) !== before) {
+      // This runs a moment later, and another click can come first.
       spreadFrom(from, () => {
-        flushSync(() => setThemeState(next));
+        flushSync(() => setThemeState(newest.current));
         // The effect above can run after the browser has taken its picture.
-        applyTheme(resolved);
+        applyTheme(resolve(newest.current));
       });
     } else {
       setThemeState(next);
@@ -104,7 +109,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // A refused write costs persistence, not the toggle.
     }
-  }, [systemDark, resolvedTheme]);
+  }, [systemDark]);
 
   const value = useMemo(
     () => ({ theme, resolvedTheme, setTheme }),

@@ -14,7 +14,7 @@ const severityConfig: Record<Severity, { bars: number; className: string }> = {
   Low: { bars: 1, className: "border-border text-muted-foreground" },
   Medium: { bars: 2, className: "border-warning/50 text-warning" },
   High: { bars: 3, className: "border-high/50 text-high" },
-  Critical: { bars: 4, className: "border-destructive bg-destructive text-destructive-foreground" },
+  Critical: { bars: 4, className: "border-destructive bg-destructive text-destructive-foreground [print-color-adjust:exact]" },
 };
 
 export function SeverityBadge({ severity, className }: SeverityBadgeProps) {
