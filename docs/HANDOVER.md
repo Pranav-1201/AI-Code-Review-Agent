@@ -23,7 +23,7 @@ that a condition of the phase.
   `node scripts/brand.mjs` in `frontend/` after it.
 
 Measured this session: pytest **756 passed / 8 skipped**, vitest **239 passed /
-21 files**, lint 0, `tsc -b` exit 0, Playwright **45 passed**, both benchmark
+21 files**, lint 0, `tsc -b` exit 0, Playwright **48 passed**, both benchmark
 gates pass with no threshold lowered.
 
 **Next:** Pranav's review of the screenshots, then push, pull request and merge
