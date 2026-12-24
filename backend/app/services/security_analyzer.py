@@ -29,15 +29,15 @@ SHA_CONTEXT_SIGNALS: dict[str, list[str]] = {
 SHA_SEVERITY_MAP: dict[str, tuple[str, str]] = {
     'hmac_digest': (
         'Info',
-        'SHA-1 in HMAC context — computationally secure for message signing',
+        'SHA-1 in HMAC context: computationally secure for message signing',
     ),
     'bare_hash': (
         'Medium',
-        'SHA-1 used for data integrity — collision risk exists; consider SHA-256',
+        'SHA-1 used for data integrity: collision risk exists; consider SHA-256',
     ),
     'password_hash': (
         'Critical',
-        'SHA-1 used for password hashing — trivially broken with rainbow tables; use bcrypt/argon2',
+        'SHA-1 used for password hashing: trivially broken with rainbow tables; use bcrypt/argon2',
     ),
 }
 
@@ -85,7 +85,7 @@ def _looks_like_sql(text: str) -> bool:
 # The one subprocess verdict that clears a call instead of flagging it. Shared
 # between _classify_subprocess_call (which emits it) and visit_Call (which
 # suppresses it as benign), so the two cannot drift apart silently.
-SAFE_SUBPROCESS_INVOCATION = 'list argv with shell=False naming a non-shell program — safe invocation pattern'
+SAFE_SUBPROCESS_INVOCATION = 'list argv with shell=False naming a non-shell program: safe invocation pattern'
 
 # PHASE G / S3: argv[0] decides whether a list invocation is safe.
 #
@@ -502,7 +502,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
                 "sql": "SQL injection",
             }.get(verdict.category, "a security compromise")
             desc = (f"{verdict.sink_name}() receives an argument reachable from "
-                    f"untrusted input ({verdict.source_kind}) — enables {impact}.")
+                    f"untrusted input ({verdict.source_kind}), which enables {impact}.")
             return "Critical", desc, tb, verdict.confidence
         if tb == TRUST_OPERATOR:
             new_sev = "Info" if verdict.category == "code_exec" else severity
@@ -526,21 +526,21 @@ class SecurityAnalyzer(ast.NodeVisitor):
         fp = self.file_path.lower()
         if "config" in fp:
             if func_name == "exec":
-                return "config file loading — executes Python config files from a trusted path"
+                return "config file loading: executes Python config files from a trusted path"
             elif func_name == "compile":
-                return "config file loading — compiles Python config source before exec"
-            return "configuration subsystem — processes trusted operator-provided config"
+                return "config file loading: compiles Python config source before exec"
+            return "configuration subsystem: processes trusted operator-provided config"
         elif "cli" in fp:
             if func_name == "eval":
-                return "CLI shell/REPL — replicates standard Python interactive interpreter behavior"
+                return "CLI shell/REPL: replicates standard Python interactive interpreter behavior"
             elif func_name == "compile":
-                return "CLI startup — compiles PYTHONSTARTUP file for shell context"
-            return "CLI command framework — operates on operator-controlled inputs"
+                return "CLI startup: compiles PYTHONSTARTUP file for shell context"
+            return "CLI command framework: operates on operator-controlled inputs"
         elif "app" in fp:
-            return "application factory — framework-level initialization code"
+            return "application factory: framework-level initialization code"
         elif "__init__" in fp:
-            return "package initialization — framework bootstrap code"
-        return "framework-level code — operates on trusted internal data"
+            return "package initialization: framework bootstrap code"
+        return "framework-level code: operates on trusted internal data"
 
     # ------------------------------------------------------
     # Dangerous function detection
@@ -582,7 +582,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
             # dynamic-argument branch below, where it always belonged.
             if _argv_program_is_safe(argv):
                 if shell_true:
-                    return 'Medium', 'list argv with shell=True — shell flag is redundant and risky'
+                    return 'Medium', 'list argv with shell=True: shell flag is redundant and risky'
                 # `**options` alone is not reported: with a fixed program it is
                 # nearly always cwd or env, and would bury the real findings.
                 if shell is not None and shell_undecided and not all(
@@ -592,14 +592,14 @@ class SecurityAnalyzer(ast.NodeVisitor):
 
         elif isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
             if shell_true:
-                return 'High', 'string command with shell=True — command injection risk if input is unsanitised'
+                return 'High', 'string command with shell=True: command injection risk if input is unsanitised'
             if ' ' in arg0.value:
-                return 'Low', 'space-separated string command — prefer list form to avoid shell-splitting ambiguity'
-            return 'Low', 'single-token constant string — low risk but list form is preferred'
+                return 'Low', 'space-separated string command: prefer list form to avoid shell-splitting ambiguity'
+            return 'Low', 'single-token constant string: low risk but list form is preferred'
 
         # Dynamic arg (ast.Name, ast.Call, ast.JoinedStr f-string, ast.BinOp, etc.)
         if shell_true:
-            return 'High', 'dynamic argument with shell=True — command injection risk; sanitise all inputs'
+            return 'High', 'dynamic argument with shell=True: command injection risk; sanitise all inputs'
         if shell_undecided:
             return 'Medium', 'dynamic argument to subprocess, and whether a shell runs it is decided elsewhere'
         if argv is not None and argv.elts and (
@@ -607,11 +607,11 @@ class SecurityAnalyzer(ast.NodeVisitor):
             # A literal program that _argv_program_is_safe refused to clear is a
             # shell. A "-c" style flag means one too, even when the program is a
             # variable. Either way argv holds a command line again.
-            return 'Medium', 'dynamic argument to a command interpreter — it is run as a command line'
+            return 'Medium', 'dynamic argument to a command interpreter: it is run as a command line'
         # No shell: the caller can pick the program but cannot chain a second
         # command. bandit rates the same call Low (B603). Taint still raises it
         # to Critical when the value is reachable from a request.
-        return 'Low', 'dynamic argument to subprocess, no shell involved — check where the program name comes from'
+        return 'Low', 'dynamic argument to subprocess, no shell involved: check where the program name comes from'
 
     def visit_Call(self, node):
 
@@ -649,7 +649,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
                 if self._is_framework_context:
                     severity = "Low"
                     reason = self._get_framework_reason("eval")
-                    desc = f"[Intentional Pattern] eval() in {reason}. Operator-level risk only — not user-input driven."
+                    desc = f"[Intentional Pattern] eval() in {reason}. Operator-level risk only, not user-input driven."
                 else:
                     severity = "Low" if is_constant_arg else "Critical"
                     desc = "Use of eval() detected which may allow arbitrary code execution."
@@ -671,7 +671,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
                 if self._is_framework_context:
                     severity = "Low"
                     reason = self._get_framework_reason("exec")
-                    desc = f"[Intentional Pattern] exec() in {reason}. Operator-level risk only — not user-input driven."
+                    desc = f"[Intentional Pattern] exec() in {reason}. Operator-level risk only, not user-input driven."
                 else:
                     severity = "Low" if is_constant_arg else "Critical"
                     desc = "Use of exec() detected which may allow execution of unsafe code."
@@ -692,7 +692,7 @@ class SecurityAnalyzer(ast.NodeVisitor):
                 if self._is_framework_context:
                     severity = "Info"
                     reason = self._get_framework_reason("compile")
-                    desc = f"[Intentional Pattern] compile() in {reason}. Low risk — typically pairs with exec/eval."
+                    desc = f"[Intentional Pattern] compile() in {reason}. Low risk, typically pairs with exec/eval."
                 else:
                     severity = "Low" if is_constant_arg else "Medium"
                     desc = "Use of compile() detected which may enable dynamic code execution."

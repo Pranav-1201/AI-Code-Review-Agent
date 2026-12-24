@@ -131,7 +131,7 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
             "type": "performance",
             "severity": "high",
             "line": complexity.get("loop_line", 0),
-            "message": f"Deeply nested loops detected (depth {depth}) — high time complexity.",
+            "message": f"Deeply nested loops detected (depth {depth}), with high time complexity.",
             **_NESTED_LOOPS,
         })
     elif depth == 2:
@@ -139,7 +139,7 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
             "type": "performance",
             "severity": "medium",
             "line": complexity.get("loop_line", 0),
-            "message": "Nested loop detected (depth 2) — possible performance bottleneck.",
+            "message": "Nested loop detected (depth 2), a possible performance bottleneck.",
             **_NESTED_LOOPS,
         })
 
@@ -181,7 +181,7 @@ def _heuristic_analysis(code: str, complexity: dict = None, filename: str = "", 
             "type": "maintainability",
             "severity": "medium",
             "message": cohesion.get("flag_reason")
-                       or f"File is {line_count} lines long with low cohesion — consider splitting",
+                       or f"File is {line_count} lines long with low cohesion. Consider splitting",
             "why_it_matters": (
                 "Functions that share nothing are easier to find, test and "
                 "change in files of their own."),
@@ -308,12 +308,12 @@ def _generate_explanation(
             sev = s.get("severity", "Medium") if isinstance(s, dict) else "High"
             sev_counts[sev] = sev_counts.get(sev, 0) + 1
         sev_str = ", ".join(f"{v} {k}" for k, v in sorted(sev_counts.items()))
-        risks.append(f"⚠️ **Security Risks:** Detected {len(security_issues)} issue(s) ({sev_str}).")
+        risks.append(f"**Security Risks:** Detected {len(security_issues)} issue(s) ({sev_str}).")
 
     real_issues = [i for i in issues if isinstance(i, dict)]
     if real_issues:
         risks.append(
-            f"🛠 **Code Quality:** Static analysis found {len(real_issues)} "
+            f"**Code Quality:** Static analysis found {len(real_issues)} "
             f"structural/style area(s) for improvement."
         )
 
@@ -415,7 +415,7 @@ def _generate_suggestions(
     # Many imports suggestion
     if len(imports) > 10:
         suggestions.append(
-            f"This file has {len(imports)} imports — review for unused imports "
+            f"This file has {len(imports)} imports. Review for unused imports "
             "and consider lazy loading."
         )
 
