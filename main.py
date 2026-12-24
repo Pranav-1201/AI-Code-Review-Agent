@@ -98,7 +98,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="AI Repository Code Review Agent",
-    description="AI-powered repository analysis",
+    description="Security, code quality and dependency analysis of public Git repositories",
     version="1.0",
     lifespan=lifespan,
 )
@@ -232,7 +232,7 @@ def run_pipeline(repo_path: str, scan_id: str = None, explanation_depth: str = "
 
     if scan_id:
         update_scan(scan_id, "analyzing", 40,
-                    stage="analysis", stage_detail="Running AI code review...")
+                    stage="analysis", stage_detail="Analysing the files...")
 
     engine = RepositoryReviewEngine()
     result = engine.review_repository(repo_path, files, explanation_depth=explanation_depth)
