@@ -252,8 +252,8 @@ def analyze_cohesion(source: str, file_path: str = "") -> CohesionReport:
     if should_flag:
         flag_reason = (
             f"File is {line_count} lines with low cohesion "
-            f"({mod_cohesion:.2f} < {COHESION_THRESHOLD:.2f}) - "
-            f"its top-level functions barely share state. Consider splitting."
+            f"({mod_cohesion:.2f} < {COHESION_THRESHOLD:.2f}). "
+            f"Its top-level functions barely share state. Consider splitting."
         )
 
     return CohesionReport(
