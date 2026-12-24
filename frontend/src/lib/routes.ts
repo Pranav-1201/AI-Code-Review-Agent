@@ -82,7 +82,7 @@ export const ROUTES: readonly RouteMeta[] = [
   {
     path: "/scans",
     title: "My scans",
-    description: "The scans started in this browser, with a link to each report.",
+    description: "The scans you have started, with a link to each report.",
     indexable: false,
     inNav: true,
   },

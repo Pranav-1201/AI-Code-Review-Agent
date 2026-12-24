@@ -4,23 +4,32 @@ import path from "path";
 
 import { seoPlugin } from "./vite-plugin-seo";
 
+// The API is on the page's own origin, as it is behind Caddy in production.
+const proxy = {
+  "/api": {
+    target: process.env.API_TARGET ?? "http://127.0.0.1:8000",
+    rewrite: (address: string) => address.replace(/^\/api/, ""),
+  },
+};
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
     // Refuse to start rather than drift to 8081 when 8080 is busy. The drift is
-    // silent and the page still loads, so the app looks up - but its Origin is
-    // no longer in the backend's CORS allowlist (backend/app/api_guard.py
-    // DEFAULT_ORIGINS), so every API call dies at the preflight with a bare
-    // "400 Bad Request" in the uvicorn log. start.bat polls 8080 too, so it
+    // silent and the page still loads, so the app looks up - but the backend
+    // refuses every scan from an address it does not know (LOCAL_ORIGINS in
+    // backend/app/api_guard.py). start.bat polls 8080 too, so it
     // never opens the browser either. A stale dev server from a previous run is
     // the usual cause, and a loud "port in use" points straight at it.
     strictPort: true,
+    proxy,
     hmr: {
       overlay: false,
     },
   },
+  preview: { proxy },
   plugins: [
     react(),
     // Emits dist/404.html always, and dist/sitemap.xml plus the robots.txt

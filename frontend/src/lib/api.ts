@@ -1,12 +1,10 @@
-import { myScanIds, rememberScan } from "./my-scans";
 import type { WireReport, WireFile, WireFileCode, WireScanRow, WireScanStatus } from "./wire-types";
 
 type ScanResult = WireReport | WireFile[];
 
-// Backend origin. Hardcoding localhost meant a deployed build could only ever
-// talk to the developer's own machine; VITE_API_BASE is read at BUILD time
-// (Vite inlines it), so the same source ships to dev and prod.
-export const API_BASE = (import.meta.env.VITE_API_BASE ?? "http://localhost:8000")
+// The API is on the page's own origin, behind /api: Caddy in production, Vite's
+// proxy in development. The session cookie depends on that.
+export const API_BASE = (import.meta.env.VITE_API_BASE ?? "/api")
   .replace(/\/+$/, "");
 
 // Sent as X-API-Key when the backend has API_KEY configured.
@@ -46,6 +44,23 @@ function apiHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
+// A request that changes something. The server refuses one without this header,
+// which a page of another site cannot send.
+async function change(method: "POST" | "DELETE", path: string, body?: unknown): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(API_BASE + path, {
+      method,
+      headers: apiHeaders({ "X-Requested-With": "fetch", ...(body ? { "Content-Type": "application/json" } : {}) }),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("The server cannot be reached. Check your connection and try again.");
+  }
+  if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
+  return response;
+}
+
 // EventSource cannot set headers, so the stream URL carries the key in the
 // query string — the one place the backend accepts it (api_guard.is_stream_path).
 // Exported for the tests in api.test.ts; not part of the page-facing API.
@@ -57,9 +72,6 @@ export function streamUrl(scanId: string): string {
 
 // Helper: extract a readable error from a failed response
 async function extractErrorMessage(response: Response): Promise<string> {
-  if (response.status === 401) {
-    return "Unauthorized: this page sent no valid API key. On a server, API_KEY must reach the web container (DEPLOYMENT.md).";
-  }
   try {
     const body = await response.json();
     // FastAPI reports a rejected field as a list of { loc, msg }.
@@ -74,33 +86,13 @@ async function extractErrorMessage(response: Response): Promise<string> {
 
 // Start Scan
 export async function startScan(repoUrl: string, commit?: string): Promise<string> {
-  let response: Response;
-
-  try {
-    response = await fetch(`${API_BASE}/scan`, {
-      method: "POST",
-      headers: apiHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ repo_path: repoUrl, commit: commit || undefined }),
-    });
-  } catch (networkErr) {
-    // Server not reachable at all
-    throw new Error(
-      `Cannot reach backend at ${API_BASE}. Is it running? (${(networkErr as Error).message})`
-    );
-  }
-
-  if (!response.ok) {
-    const reason = await extractErrorMessage(response);
-    throw new Error(`Failed to start scan: ${reason}`);
-  }
-
+  const response = await change("POST", "/scan", { repo_path: repoUrl, commit: commit || undefined });
   const data = await response.json();
 
   if (!data?.scan_id) {
     throw new Error("Backend did not return a scan_id. Check your /scan endpoint response shape.");
   }
 
-  rememberScan(data.scan_id);
   return data.scan_id;
 }
 
@@ -304,13 +296,36 @@ export async function getFileCode(scanId: string, path: string, signal?: AbortSi
   return response.json();
 }
 
-// The scans this browser started, newest first, in every state.
-export async function listScans(ids = myScanIds()): Promise<WireScanRow[]> {
-  if (ids.length === 0) return [];
-  const response = await fetch(`${API_BASE}/scans?ids=${ids.join(",")}`, { headers: apiHeaders() });
+/** Who is signed in, and whether this server offers it. */
+export async function getSession(): Promise<{ sign_in: boolean; user: { login: string } | null }> {
+  const response = await fetch(`${API_BASE}/auth/session`, { headers: apiHeaders() });
+  if (!response.ok) throw new ApiError(await extractErrorMessage(response), response.status);
+  return response.json();
+}
+
+/** The GitHub page to send the browser to. `returnTo` is the page to come back to. */
+export async function startSignIn(returnTo: string): Promise<string> {
+  return (await (await change("POST", "/auth/sign-in", { return_to: returnTo })).json()).url;
+}
+
+export async function signOut(): Promise<void> {
+  await change("POST", "/auth/sign-out");
+}
+
+export async function deleteAccount(): Promise<void> {
+  await change("DELETE", "/account");
+}
+
+export async function deleteScan(scanId: string): Promise<void> {
+  await change("DELETE", `/scan/${encodeURIComponent(scanId)}`);
+}
+
+// The caller's own scans, newest first, in every state.
+export async function listScans(): Promise<WireScanRow[]> {
+  const response = await fetch(`${API_BASE}/scans`, { headers: apiHeaders() });
 
   if (!response.ok) {
-    throw new Error(`Failed to list scans: ${await extractErrorMessage(response)}`);
+    throw new ApiError(await extractErrorMessage(response), response.status);
   }
 
   const data = await response.json();

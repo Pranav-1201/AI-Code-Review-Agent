@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listScans, resolveApiKey, startScan, streamUrl, watchScan } from "./api";
+import {
+  deleteAccount, deleteScan, getSession, listScans, resolveApiKey, signOut, startScan, startSignIn, streamUrl, watchScan,
+} from "./api";
 
 // D36: the key reaches a deployed browser at runtime through /config.js, which
 // sets window.__ACRA_CONFIG__. VITE_API_KEY is only a local-development
@@ -55,7 +57,7 @@ describe("requests carry the resolved key", () => {
   it("sends the runtime key as X-API-Key", async () => {
     const fetchMock = stubFetch();
     window.__ACRA_CONFIG__ = { apiKey: "runtime-key" };
-    await listScans(["scan-1"]);
+    await listScans();
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers["X-API-Key"]).toBe("runtime-key");
   });
@@ -63,7 +65,7 @@ describe("requests carry the resolved key", () => {
   it("sends no X-API-Key header when there is no key", async () => {
     const fetchMock = stubFetch();
     vi.stubEnv("VITE_API_KEY", "");
-    await listScans(["scan-1"]);
+    await listScans();
     const [, init] = fetchMock.mock.calls[0];
     expect(init.headers).not.toHaveProperty("X-API-Key");
   });
@@ -80,6 +82,17 @@ describe("requests carry the resolved key", () => {
     vi.stubEnv("VITE_API_KEY", "");
     expect(streamUrl("scan-1")).not.toContain("api_key");
   });
+});
+
+it("marks every request that changes something, and no other", async () => {
+  // The server refuses a change without this header (api_guard.SessionGuard).
+  const fetchMock = vi.fn(async () => new Response('{"scan_id":"s","url":"u","scans":[]}'));
+  vi.stubGlobal("fetch", fetchMock);
+  const changes = [startScan("x"), startSignIn("/"), signOut(), deleteAccount(), deleteScan("s")];
+  await Promise.all([...changes, listScans(), getSession()]);
+  const marked = (fetchMock.mock.calls as unknown as [string, RequestInit][])
+    .map(([, init]) => (init.headers as Record<string, string>)["X-Requested-With"] === "fetch");
+  expect(marked).toEqual([true, true, true, true, true, false, false]);
 });
 
 /**

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Loader2 } from "lucide-react";
+import { SessionProvider } from "@/context/SessionContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { Layout } from "@/components/Layout";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -48,6 +49,7 @@ const App = () => (
       <BrowserRouter>
           {/* One head manager for every route: the metadata is in routes.ts. */}
           <RouteHead />
+          <SessionProvider>
           <Layout>
             {/* Boundary outside Suspense: a chunk that fails to download is a
                 render-time throw, and this way it surfaces as the recoverable
@@ -67,6 +69,7 @@ const App = () => (
               </Suspense>
             </ErrorBoundary>
           </Layout>
+          </SessionProvider>
       </BrowserRouter>
   </ThemeProvider>
 );

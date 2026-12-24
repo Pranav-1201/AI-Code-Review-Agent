@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SUPPORTED_LANGUAGES } from "@/lib/languages";
 import { dependencyState } from "@/lib/dependencies";
-import { myScanIds, rememberScan } from "@/lib/my-scans";
 import Example from "./Example";
 import Home from "./Home";
 import MyScans from "./MyScans";
@@ -25,7 +24,6 @@ function open(address: string) {
 }
 
 beforeEach(() => {
-  localStorage.clear();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -45,13 +43,12 @@ describe("the scan form", () => {
     for (const language of SUPPORTED_LANGUAGES) expect(line).toHaveTextContent(language);
   });
 
-  it("sends the commit, goes to the scan's address and remembers it", async () => {
+  it("sends the commit, and goes to the scan's address", async () => {
     fetchMock.mockImplementation(() => json({ scan_id: id(1) }));
     const router = fill("a1".repeat(20));
     fireEvent.click(screen.getByRole("button", { name: "Scan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/r/${id(1)}`));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ repo_path: "https://github.com/a/b", commit: "a1".repeat(20) });
-    expect(myScanIds()).toEqual([id(1)]);
   });
 
   it("does not start with a short SHA, and says why", () => {
@@ -71,9 +68,7 @@ describe("the scan form", () => {
 });
 
 describe("my scans", () => {
-  it("asks for this browser's scans only, and each opens its report", async () => {
-    rememberScan(id(1));
-    rememberScan(id(2));
+  it("each opens its report, and one is deleted only after a question", async () => {
     fetchMock.mockImplementation(() => json({ scans: [
       { id: id(2), repo: "https://github.com/a/new", status: "queued" },
       { id: id(1), repo: "https://github.com/a/old", status: "complete", health_score: 81, issues_found: 1, files_analyzed: 3, expired: true },
@@ -81,17 +76,31 @@ describe("my scans", () => {
     open("/scans");
     expect(await screen.findByRole("link", { name: /a\/old.*1 finding in 3 files, report deleted/ })).toHaveAttribute("href", `/r/${id(1)}`);
     expect(screen.getByRole("link", { name: /a\/new.*not finished/ })).toBeInTheDocument();
-    expect(fetchMock.mock.calls[0][0]).toContain(`/scans?ids=${id(2)},${id(1)}`);
+    // The server refuses to delete a scan that has not finished.
+    expect(screen.queryByRole("button", { name: /Delete the scan of a\/new/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove a/old from this list" }));
-    expect(screen.queryByRole("link", { name: /a\/old/ })).toBeNull();
-    expect(myScanIds()).toEqual([id(2)]);
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Delete the scan of a/old" }));
+    ask();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    ask();
+    fetchMock.mockImplementationOnce(() => json({ detail: "The server is busy." }, 503));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server is busy.");
+    expect(screen.getByRole("link", { name: /a\/old/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: /a\/old/ })).toBeNull());
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/scan/${id(1)}`, expect.objectContaining({ method: "DELETE" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("asks nothing when there are none", async () => {
+  it("says so when there are none", async () => {
+    fetchMock.mockImplementation(() => json({ scans: [] }));
     open("/scans");
     expect(await screen.findByText(/No scans yet/)).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

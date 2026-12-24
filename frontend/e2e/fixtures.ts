@@ -88,7 +88,8 @@ const sse = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
  */
 export async function mockBackend(page: Page) {
 
-  await page.route("**/scans?*", (route) => route.fulfill({ json: { scans: [] } }));
+  await page.route("**/api/scans", (route) => route.fulfill({ json: { scans: [] } }));
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: { sign_in: true, user: null } }));
 
   await page.route("**/scan", (route) =>
     route.fulfill({ json: { scan_id: "e2e-scan-1" } })

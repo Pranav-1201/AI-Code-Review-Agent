@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { X } from "lucide-react";
+import { Trash2 } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { plural, scoreClass } from "@/components/report/views";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listScans } from "@/lib/api";
-import { forgetScan } from "@/lib/my-scans";
+import { useSession } from "@/context/SessionContext";
+import { deleteScan, listScans } from "@/lib/api";
 import { repoTitle } from "@/lib/source-links";
 import type { WireScanRow } from "@/lib/wire-types";
 
@@ -21,17 +22,22 @@ export default function MyScans() {
   const [rows, setRows] = useState<WireScanRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [deleting, setDeleting] = useState<WireScanRow | null>(null);
+  const { ready, user, canSignIn } = useSession();
+  const login = user?.login;
 
   useEffect(() => {
+    // The session comes first: asking for it also clears a cookie that ended.
+    if (!ready) return;
     let gone = false;
     listScans().then(
       (list) => { if (!gone) { setRows(list); setError(null); } },
       (err: Error) => { if (!gone) setError(err.message); });
     return () => { gone = true; };
-  }, [attempt]);
+  }, [attempt, ready, login]);
 
-  const forget = (id: string) => {
-    forgetScan(id);
+  const remove = async ({ id }: WireScanRow) => {
+    await deleteScan(id);
     setRows((list) => list?.filter((row) => row.id !== id) ?? null);
   };
 
@@ -40,7 +46,8 @@ export default function MyScans() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">My scans</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          This list is stored in this browser only. The report links work everywhere.
+          {user ? "Everything you have scanned, on all your devices."
+            : `Kept for 90 days in this browser.${canSignIn ? " Sign in to have them everywhere." : ""}`}
         </p>
       </div>
       {error ? (
@@ -69,16 +76,26 @@ export default function MyScans() {
                   </span>
                 </span>
               </Link>
-              <button
-                type="button" onClick={() => forget(row.id)}
-                aria-label={`Remove ${repoTitle(row.repo ?? "")} from this list`}
-                className="mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {(row.status === "complete" || row.status === "error") && (
+                <button
+                  type="button" onClick={() => setDeleting(row)}
+                  aria-label={`Delete the scan of ${repoTitle(row.repo ?? "")}`}
+                  className="mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary/40 hover:text-foreground"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete the scan of ${repoTitle(deleting.repo ?? "")}?`} action="Delete"
+          onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)}
+        >
+          <p>The report is deleted and its link stops working, unless somebody else asked for the same scan. It cannot be undone.</p>
+        </ConfirmDialog>
       )}
     </section>
   );

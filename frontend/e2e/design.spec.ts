@@ -86,6 +86,15 @@ for (const theme of ["light", "dark"] as const) {
       expect(await page.evaluate(unreadable), path).toEqual([]);
     }
 
+    await page.route("**/api/auth/session", (route) => route.fulfill({ json: { sign_in: true, user: { login: "alice" } } }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Account: alice" }).click();
+    await expect(page.getByText("Signed in as alice")).toBeVisible();
+    expect(await page.evaluate(unreadable), "account menu").toEqual([]);
+    await page.getByRole("button", { name: "Delete account" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await page.evaluate(unreadable), "delete account").toEqual([]);
+
     await page.goto("/r/e2e-scan-1?view=files&file=src/app.py");
     await page.getByText("About this file").click();
     await page.getByText("Code and suggested edits").click();

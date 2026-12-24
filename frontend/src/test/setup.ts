@@ -9,6 +9,10 @@ import { vi } from "vitest";
 // test is actually trying to produce.
 Element.prototype.scrollIntoView = vi.fn();
 
+// The browser's own dialog, without the focus trap that jsdom has no layout for.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+
 window.matchMedia =
   window.matchMedia ||
   function matchMedia(query: string) {
