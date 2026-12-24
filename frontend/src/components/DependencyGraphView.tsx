@@ -98,7 +98,7 @@ export function DependencyGraphView({ graph, maxNodes = 36 }: DependencyGraphVie
                 stroke="currentColor"
                 strokeWidth={hovered && active ? 1.5 : 0.75}
                 className={
-                  !active ? "text-border/10" : hovered ? "text-chart" : "text-border"
+                  !active ? "text-chart/10" : hovered ? "text-chart" : "text-chart/40"
                 }
               />
             );

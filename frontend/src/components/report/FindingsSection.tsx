@@ -54,7 +54,7 @@ export function FindingsSection({ report, printing = false }: FindingsSectionPro
             <Input
               type="search" aria-label="Search findings and paths" placeholder="Search findings and paths"
               value={filter.text} onChange={(e) => set("q", e.target.value)}
-              className="h-9 min-w-[200px] flex-1 bg-card"
+              className="h-9 basis-full bg-card sm:min-w-[200px] sm:flex-1 sm:basis-0"
             />
             <select aria-label="Severity" value={filter.severity} onChange={(e) => set("severity", e.target.value)} className={selectClass}>
               <option value="">All severities</option>

@@ -20,7 +20,7 @@ const severityConfig: Record<Severity, { bars: number; className: string }> = {
 export function SeverityBadge({ severity, className }: SeverityBadgeProps) {
   const { bars, className: colours } = severityConfig[severity];
   return (
-    <Badge variant="outline" className={cn("min-w-[5.5rem] shrink-0 gap-1.5 text-xs", colours, className)}>
+    <Badge variant="outline" className={cn("min-w-[5.75rem] shrink-0 gap-1.5 text-xs", colours, className)}>
       <svg viewBox="0 0 14 10" className="h-2.5 w-3.5 shrink-0" fill="currentColor" aria-hidden="true">
         {[0, 1, 2, 3].map((i) => (
           <rect key={i} x={i * 4} y={6 - i * 2} width="2" height={4 + i * 2} opacity={i < bars ? 1 : 0.3} />
