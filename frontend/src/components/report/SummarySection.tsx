@@ -14,8 +14,8 @@ import { plural, viewLink } from "./views";
 
 // ScoreRing's bands.
 function verdict(score: number): { word: string; className: string } {
-  if (score >= 90) return { word: "Excellent", className: "text-primary" };
-  if (score >= 80) return { word: "Healthy", className: "text-primary" };
+  if (score >= 90) return { word: "Excellent", className: "text-success" };
+  if (score >= 80) return { word: "Healthy", className: "text-success" };
   if (score >= 60) return { word: "Fair", className: "text-warning" };
   if (score >= 40) return { word: "Needs attention", className: "text-destructive" };
   return { word: "At risk", className: "text-destructive" };
@@ -101,7 +101,7 @@ export function SummarySection({ report }: { report: ScanReport }) {
                     <div className="min-w-0 text-sm">
                       <p>{group.title}</p>
                       <p className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                        <Link className="underline underline-offset-2" to={viewLink("files", { file: group.items[0].filePath ?? "" })}>
+                        <Link className="text-link underline underline-offset-2" to={viewLink("files", { file: group.items[0].filePath ?? "" })}>
                           {group.items[0].filePath}{group.items[0].line && `:${group.items[0].line}`}
                         </Link>
                         {group.items.length > 1 && ` and ${plural(group.items.length - 1, "more place")}`}

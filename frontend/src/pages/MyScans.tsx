@@ -52,7 +52,7 @@ export default function MyScans() {
       ) : rows === null ? (
         <div role="status" className="space-y-2"><span className="sr-only">Loading</span><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
       ) : rows.length === 0 ? (
-        <p>No scans yet. <Link to="/" className="underline underline-offset-2">Scan a repository</Link></p>
+        <p>No scans yet. <Link to="/" className="text-link underline underline-offset-2">Scan a repository</Link></p>
       ) : (
         <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-card">
           {rows.map((row) => (

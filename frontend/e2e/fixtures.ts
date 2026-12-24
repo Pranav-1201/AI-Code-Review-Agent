@@ -27,6 +27,10 @@ export const scanResult = {
       cyclomatic_complexity: 4,
       documentation_coverage: 55,
       explanation: "Handles request routing.",
+      original_code: "import os\n\ndef run(name):\n    os.system('ls ' + name)\n",
+      improved_code: "import os\n\ndef run(name) -> None:\n    os.system('ls ' + name)\n",
+      patch: "@@ -1,4 +1,4 @@\n import os\n \n-def run(name):\n+def run(name) -> None:\n     os.system('ls ' + name)\n",
+      refactor_changes: [{ kind: "return_hint", target: "function", name: "run", line: 3, line_count: 1 }],
       suggestions: ["Extract the validation helper."],
       issues: [
         {

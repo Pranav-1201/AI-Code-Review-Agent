@@ -17,9 +17,9 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-10 border-b border-border/50 bg-background px-4 print:hidden sm:px-6">
+      <header className="site-header sticky top-0 z-10 border-b border-border bg-background px-4 text-foreground print:hidden sm:px-6">
         <div className="mx-auto flex min-h-12 max-w-6xl flex-wrap items-center sm:gap-x-2">
-          <NavLink to="/" end className="mr-auto flex min-h-10 items-center font-bold">{SITE_NAME}</NavLink>
+          <NavLink to="/" end className="mr-auto flex min-h-10 items-center font-display text-lg font-bold">{SITE_NAME}</NavLink>
           <nav aria-label="Main">
             <ul className="flex">
               {ROUTES.filter((route) => route.inNav).map((route) => (

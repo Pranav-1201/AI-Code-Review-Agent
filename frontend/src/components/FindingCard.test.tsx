@@ -28,7 +28,7 @@ describe("FindingCard", () => {
     expect(screen.getByText("Critical")).toBeInTheDocument();
     expect(screen.getByText("backend/app/runner.py:42")).toBeInTheDocument();
     expect(screen.getByText("Untrusted input")).toBeInTheDocument();
-    expect(screen.getByText("90% Match")).toBeInTheDocument();
+    expect(screen.getByText("90% confidence")).toBeInTheDocument();
 
     // Hidden until asked for.
     expect(screen.queryByText(/Attackers could run unauthorized utilities/)).toBeNull();
@@ -64,6 +64,6 @@ describe("FindingCard", () => {
   it("shows a confidence of 0 rather than hiding it", () => {
     render(<FindingCard finding={{ ...full, confidence: 0 }} />);
 
-    expect(screen.getByText("0% Match")).toBeInTheDocument();
+    expect(screen.getByText("0% confidence")).toBeInTheDocument();
   });
 });

@@ -11,7 +11,7 @@ import { plural } from "./views";
 
 const GROUPS = 25;
 const PLACES = 10;
-const selectClass = "h-9 rounded-md border border-border bg-card px-2 text-sm";
+const selectClass = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 
 interface FindingsSectionProps {
   report: ScanReport;

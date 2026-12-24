@@ -118,7 +118,7 @@ describe("files", () => {
   it("renders the explanation as markdown and says who wrote it", () => {
     files(file("a.py", { explanation: "This is **important**.", explanation_source: "deterministic" }));
     expect(screen.getByText("important").tagName).toBe("STRONG");
-    expect(screen.getByText("Rule-based")).toBeInTheDocument();
+    expect(screen.getByText("Worded by rules")).toBeInTheDocument();
   });
 
   it("asks for the open file only", async () => {

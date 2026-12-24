@@ -24,11 +24,11 @@ function Bars({ rows, unit, known }: { rows: Row[]; unit: (n: number) => string;
         <li key={row.path} title={`${row.path}: ${unit(row.value)}`}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
             {known.has(row.path)
-              ? <Link to={viewLink("files", { file: row.path })} className="min-w-0 break-all font-mono text-xs underline underline-offset-2">{row.path}</Link>
+              ? <Link to={viewLink("files", { file: row.path })} className="min-w-0 break-all font-mono text-xs text-link underline underline-offset-2">{row.path}</Link>
               : <span className="min-w-0 break-all font-mono text-xs">{row.path}</span>}
             <span className="shrink-0 font-mono text-xs">{row.value}</span>
           </div>
-          <div className="mt-1 h-1.5 rounded-r bg-info" style={{ width: `${(row.value / max) * 100}%` }} />
+          <div className="mt-1 h-1.5 rounded-r bg-chart" style={{ width: `${(row.value / max) * 100}%` }} />
         </li>
       ))}
     </ul>

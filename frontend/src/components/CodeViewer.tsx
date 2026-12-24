@@ -36,19 +36,19 @@ export function CodeViewer({ code, isPatch = false, highlightedLines }: CodeView
 
         if (isPatch) {
           if (line.startsWith("+") && !line.startsWith("+++")) {
-            bgColor = "bg-primary/20";
-            textColor = "text-primary border-l-2 border-primary";
+            bgColor = "bg-success/10";
+            textColor = "text-success border-l-2 border-success";
           } else if (line.startsWith("-") && !line.startsWith("---")) {
-            bgColor = "bg-destructive/20";
+            bgColor = "bg-destructive/10";
             textColor = "text-destructive border-l-2 border-destructive";
           } else if (line.startsWith("@@")) {
-            textColor = "text-info font-bold";
-            bgColor = "bg-info/10";
+            textColor = "font-bold";
+            bgColor = "bg-secondary";
           } else {
             textColor = "text-muted-foreground";
           }
         } else if (isChanged) {
-          bgColor = "bg-primary/15";
+          bgColor = "bg-success/10";
           textColor = "text-foreground";
         }
 
@@ -56,14 +56,14 @@ export function CodeViewer({ code, isPatch = false, highlightedLines }: CodeView
           <div
             key={i}
             data-changed={isChanged ? "true" : undefined}
-            className={cn("flex px-2 hover:bg-white/5", bgColor, isChanged && "border-l-2 border-primary")}
+            className={cn("flex px-2 hover:bg-foreground/5", bgColor, isChanged && "border-l-2 border-success")}
           >
             {marking && (
-              <span aria-hidden="true" className="w-3 shrink-0 select-none text-primary">
+              <span aria-hidden="true" className="w-3 shrink-0 select-none text-success">
                 {isChanged ? "+" : " "}
               </span>
             )}
-            <span className="w-10 shrink-0 text-muted-foreground/50 select-none text-right pr-4 border-r border-border/50 mr-4">
+            <span className="w-10 shrink-0 text-muted-foreground select-none text-right pr-4 border-r border-border/50 mr-4">
               {lineNumber}
             </span>
             {isChanged && <span className="sr-only">Changed line. </span>}

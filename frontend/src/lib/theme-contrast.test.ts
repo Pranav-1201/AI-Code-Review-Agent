@@ -66,28 +66,29 @@ function contrast(
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Foreground/background pairs that carry body text — AA is 4.5:1. */
+const SURFACES = ["background", "card", "secondary"];
+/** Colours that text can have on any of those surfaces. */
+const TEXT = ["foreground", "muted-foreground", "destructive", "high", "warning", "success", "link"];
+
+/** Foreground/background pairs that carry text: AA is 4.5:1. */
 const TEXT_PAIRS: [string, string][] = [
-  ["foreground", "background"],
-  ["card-foreground", "card"],
-  ["popover-foreground", "popover"],
+  ...TEXT.flatMap((fg) => SURFACES.map((bg): [string, string] => [fg, bg])),
   ["primary-foreground", "primary"],
-  ["secondary-foreground", "secondary"],
-  ["muted-foreground", "muted"],
-  ["muted-foreground", "background"],
-  ["accent-foreground", "accent"],
   ["destructive-foreground", "destructive"],
-  ["warning-foreground", "warning"],
-  ["info-foreground", "info"],
-  ["success-foreground", "success"],
 ];
 
-/** Non-text tokens that must still be distinguishable — AA is 3:1. */
+/**
+ * Non-text tokens that carry meaning: AA is 3:1. --primary is not one of them.
+ * It is a fill, and what tells a button or the open section is the text on it.
+ */
 const UI_PAIRS: [string, string][] = [
-  ["primary", "background"],
-  ["primary", "card"],
-  ["accent", "card"],
-  ["destructive", "card"],
+  ["ring", "background"],
+  ["ring", "card"],
+  ["ring", "secondary"],
+  ["chart", "card"],
+  ["chart", "secondary"],
+  ["input", "background"],
+  ["input", "card"],
 ];
 
 describe.each([["light", ":root"], ["dark", ".dark"]])(
@@ -122,6 +123,19 @@ describe.each([["light", ":root"], ["dark", ".dark"]])(
     });
   }
 );
+
+describe("the light theme's top bar", () => {
+  const bar = tokensOf(":root:not(.dark) .site-header");
+
+  it.each([["foreground", "background"], ["muted-foreground", "background"],
+    ["foreground", "secondary"], ["muted-foreground", "secondary"]])("%s on %s meets AA", (fg, bg) => {
+    expect(contrast(bar[fg], bar[bg])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("has a visible focus ring", () => {
+    expect(contrast(bar["ring"], bar["background"])).toBeGreaterThanOrEqual(3);
+  });
+});
 
 describe("theme completeness", () => {
   it("defines the same token set in both themes", () => {

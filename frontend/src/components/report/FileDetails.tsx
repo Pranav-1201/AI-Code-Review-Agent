@@ -35,7 +35,7 @@ export function FileDetails({ report, file }: { report: ScanReport; file: FileAn
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
           <CardTitle className="min-w-0 break-all font-mono text-sm">
-            {url ? <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{file.path}</a> : file.path}
+            {url ? <a href={url} target="_blank" rel="noreferrer" className="text-link underline underline-offset-2">{file.path}</a> : file.path}
           </CardTitle>
           <span className={`font-mono text-2xl font-bold ${scoreClass(file.score)}`}>{file.score}<span className="text-sm">/100</span></span>
         </CardHeader>
@@ -81,7 +81,7 @@ export function FileDetails({ report, file }: { report: ScanReport; file: FileAn
 
       {report.example ? (
         <p className="text-sm text-muted-foreground">
-          {url ? <a href={url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Read the code on the repository's site.</a>
+          {url ? <a href={url} target="_blank" rel="noreferrer" className="text-link underline underline-offset-2">Read the code on the repository's site.</a>
             : "Examples do not include the code."}
         </p>
       ) : <CodeCard scanId={report.id} file={file} />}

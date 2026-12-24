@@ -45,7 +45,7 @@ export function ReportView({ report }: { report: ScanReport }) {
         <div>
           <h1 className="break-words text-3xl font-bold tracking-tight">{repoTitle(report.repoUrl)}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {page && <><a href={page} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">{report.repoUrl}</a><br /></>}
+            {page && <><a href={page} target="_blank" rel="noreferrer" className="break-all text-link underline underline-offset-2">{report.repoUrl}</a><br /></>}
             {report.commitSha && <>Commit <code title={report.commitSha}>{report.commitSha.slice(0, 7)}</code>, </>}
             scanned <time dateTime={report.timestamp}>{new Date(report.timestamp).toLocaleString()}</time>
           </p>
@@ -76,13 +76,13 @@ export function ReportView({ report }: { report: ScanReport }) {
           )}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <nav aria-label="Report sections" className="border-b border-border print:hidden">
+        <nav aria-label="Report sections" className="border-b border-border pb-2 print:hidden">
           <ul className="flex flex-wrap gap-x-1">
             {VIEWS.map(({ id, label }) => (
               <li key={id}>
                 <Link
                   to={viewLink(id)} aria-current={id === view ? "page" : undefined}
-                  className="flex min-h-10 items-center border-b-2 border-transparent px-3 text-sm text-muted-foreground hover:text-foreground aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-foreground"
+                  className="flex min-h-10 items-center rounded-md px-3 text-sm text-muted-foreground hover:text-foreground aria-[current]:bg-primary aria-[current]:font-medium aria-[current]:text-primary-foreground"
                 >
                   {label}
                 </Link>

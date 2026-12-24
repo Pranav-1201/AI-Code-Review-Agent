@@ -48,11 +48,11 @@ export function FilesSection({ report }: { report: ScanReport }) {
                 <Link
                   to={viewLink("files", { file: f.path })} preventScrollReset
                   aria-current={f === file ? "true" : undefined}
-                  className="flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 py-1 hover:bg-secondary/40 aria-[current]:border-primary/40 aria-[current]:bg-primary/10"
+                  className="group flex min-h-8 items-center gap-2 rounded-md px-2 py-1 hover:bg-secondary aria-[current]:bg-primary aria-[current]:text-primary-foreground"
                 >
                   <span className="min-w-0 flex-1 break-all font-mono text-xs">{f.path}</span>
-                  {f.fileType === "test" && <span className="text-[10px] text-muted-foreground">test</span>}
-                  <span className={`font-mono text-xs font-bold ${scoreClass(f.score)}`}>{f.score}</span>
+                  {f.fileType === "test" && <span className="text-[10px] text-muted-foreground group-aria-[current]:text-primary-foreground">test</span>}
+                  <span className={`font-mono text-xs font-bold ${scoreClass(f.score)} group-aria-[current]:text-primary-foreground`}>{f.score}</span>
                 </Link>
               </li>
             ))}

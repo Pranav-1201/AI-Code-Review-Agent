@@ -32,7 +32,7 @@ export default function Report() {
           This address does not belong to a scan. Check that the link is complete. Failed scans and
           very old ones are deleted.
         </p>
-        <Link to="/" className="underline underline-offset-2">Scan a repository</Link>
+        <Link to="/" className="text-link underline underline-offset-2">Scan a repository</Link>
       </Message>
     );
     case "unreachable": return (

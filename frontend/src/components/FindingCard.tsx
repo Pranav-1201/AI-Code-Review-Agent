@@ -51,7 +51,7 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
         // The whole path: a repository has many files named __init__.py.
         <Badge variant="outline" className="text-[10px] font-mono break-all">
           {finding.sourceUrl ? (
-            <a href={finding.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">{place}</a>
+            <a href={finding.sourceUrl} target="_blank" rel="noreferrer" className="text-link underline underline-offset-2">{place}</a>
           ) : place}
         </Badge>
       )}
@@ -61,8 +61,8 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
       {finding.inTests && <Badge variant="outline" className="text-[10px]">test file</Badge>}
       <TrustBoundaryBadge trustBoundary={finding.trustBoundary} />
       {finding.confidence !== undefined && (
-        <Badge variant="outline" className="text-[10px] border-primary/20 text-primary/80">
-          {(finding.confidence * 100).toFixed(0)}% Match
+        <Badge variant="outline" className="text-[10px]">
+          {(finding.confidence * 100).toFixed(0)}% confidence
         </Badge>
       )}
     </div>
@@ -76,7 +76,7 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
 
       {finding.whyItMatters && (
         <p className="text-xs text-muted-foreground mt-1.5">
-          <span className="font-medium text-foreground/80">Context:</span> {finding.whyItMatters}
+          <span className="font-medium text-foreground">Context:</span> {finding.whyItMatters}
         </p>
       )}
 
@@ -90,11 +90,11 @@ export function FindingCard({ finding, forceOpen = false, className }: FindingCa
       )}
 
       {finding.howToFix && (
-        <div className="mt-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
+        <div className="mt-2 p-3 rounded-lg bg-secondary border border-border">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground mb-1">How to fix</p>
-              <p className="text-sm text-primary">{finding.howToFix}</p>
+              <p className="text-sm">{finding.howToFix}</p>
             </div>
             <CopyButton text={finding.howToFix} label="Copy the fix" />
           </div>
