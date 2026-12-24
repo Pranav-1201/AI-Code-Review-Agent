@@ -98,11 +98,25 @@
     @apply font-mono;
   }
 
+  /* ink-transition.ts moves the edge between the two themes. The browser's own
+   * cross-fade would show through it. The old page stays clickable. */
+  ::view-transition {
+    pointer-events: none;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  .changing-theme * {
+    transition: none !important;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      animation: none !important;
+      transition: none !important;
     }
   }
 

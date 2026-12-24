@@ -35,7 +35,7 @@ export function ThemeToggle() {
             aria-checked={active}
             aria-label={label}
             title={`${label} theme`}
-            onClick={() => setTheme(value)}
+            onClick={(event) => setTheme(value, event.currentTarget)}
             className={cn(
               "rounded p-1.5 transition-colors focus-visible:outline-none",
               "focus-visible:ring-2 focus-visible:ring-ring",

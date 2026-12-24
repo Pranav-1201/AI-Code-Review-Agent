@@ -87,3 +87,67 @@ for (const theme of ["light", "dark"] as const) {
     }
   });
 }
+
+/** Counts the transitions of the page. */
+const countTransitions = () => {
+  const counter = window as unknown as { transitions: number };
+  counter.transitions = 0;
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = ((change: () => void) => { counter.transitions++; return start(change); }) as typeof start;
+};
+const transitions = () => (window as unknown as { transitions: number }).transitions;
+
+test("a change of theme spreads from the button, and the last click wins", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.addInitScript(countTransitions);
+  await page.goto("/example/click");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect.poll(() => page.evaluate(() => document.getAnimations()
+    .some((a) => (a.effect as KeyframeEffect).pseudoElement === "::view-transition-new(root)"))).toBe(true);
+  // Not waiting for the end of one before the next.
+  await page.getByRole("radio", { name: "Light" }).click();
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await page.evaluate(transitions)).toBe(3);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  // "System" is light here. Choosing light after it changes no colour.
+  await page.getByRole("radio", { name: "System" }).click();
+  await page.getByRole("radio", { name: "Light" }).click();
+  expect(await page.evaluate(transitions)).toBe(4);
+  expect(errors).toEqual([]);
+});
+
+test("nothing moves for a reader who asked for less motion, or when the system changes", async ({ page }) => {
+  await page.addInitScript(countTransitions);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/example/click");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  await page.getByRole("radio", { name: "System" }).click();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect(await page.evaluate(transitions)).toBe(0);
+});
+
+test("the keyboard goes through the page in reading order", async ({ page }) => {
+  await page.goto("/example/click");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const visited: { y: number; ring: boolean; name: string }[] = [];
+  for (let i = 0; i < 18; i++) {
+    await page.keyboard.press("Tab");
+    visited.push(await page.evaluate(() => {
+      const element = document.activeElement!;
+      const style = getComputedStyle(element);
+      return { y: Math.round(element.getBoundingClientRect().top + scrollY), name: element.textContent!.slice(0, 30),
+        ring: style.outlineStyle !== "none" || style.boxShadow !== "none" };
+    }));
+  }
+  expect(visited.filter((stop) => !stop.ring), "no visible focus").toEqual([]);
+  // The bar stays at the top. Elements in one row can differ by some pixels.
+  const back = visited.filter((stop, i) => i > 0 && stop.y < visited[i - 1].y - 40);
+  expect(back, "focus jumps up").toEqual([]);
+});
