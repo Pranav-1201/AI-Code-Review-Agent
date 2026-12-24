@@ -76,7 +76,7 @@ export function WhatChangedPane({ changes, patch }: WhatChangedPaneProps) {
       {hints.length > 0 && (
         <section>
           <p className="font-medium text-foreground">
-            Added <code>&rarr; None</code> return hints to {count(hints.length, "function", "functions")}.
+            Added <code>-&gt; None</code> return hints to {count(hints.length, "function", "functions")}.
           </p>
           <p className="mt-1 text-muted-foreground">
             These functions never return a value, so the hint states a contract the code

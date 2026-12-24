@@ -98,6 +98,11 @@
     @apply font-mono;
   }
 
+  /* Code is shown as it is written: "->" stays two characters. */
+  code, pre, .font-mono {
+    font-variant-ligatures: none;
+  }
+
   /* ink-transition.ts moves the edge between the two themes. The browser's own
    * cross-fade would show through it. The old page stays clickable. */
   ::view-transition {
