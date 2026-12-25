@@ -1414,5 +1414,6 @@ Claude Opus 5.6 session `8e63d526`.
   all of them unless it is told otherwise.
 
 **Known weakness.** Documentation is counted in Python only, so a JavaScript repository
-gets 0 for a part that is 20% of the score. The method page says it. Changing the score
-is a decision of its own.
+gets 0 for a part that is 20% of the score. Security is checked in Python only, so the
+same repository gets all of a part that is 25%. The method page says both. Changing the
+score is a decision of its own.

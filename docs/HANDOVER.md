@@ -26,7 +26,12 @@ Still to do:
 3. Pranav reads the privacy page and the terms. They describe what the code does and
    are not legal advice.
 4. Then Phase 8, deploy. It needs the Oracle machine, a host name, and the GitHub OAuth
-   app (`DEPLOYMENT.md`, "Sign-in with GitHub").
+   app (`DEPLOYMENT.md`, "Sign-in with GitHub"). Before the launch:
+   - Write down how the operator deletes somebody else's report, with its clone and its
+     cached results. The questions page promises that, and `delete_scan` works only for
+     an owner.
+   - If errors go to Sentry (O2), add it to "Who else gets something" on the privacy page
+     first.
 
 **2026-12-25 — Phase 4 (Accounts) is merged** (pull request 9, `e9a8402`). Decision D49.
 CI installs `requirements.lock`, and the local venv has an older FastAPI. Run the suite

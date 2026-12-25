@@ -6,8 +6,9 @@ import { Prose } from "@/components/Prose";
 
 const QUESTIONS: { question: string; answer: ReactNode }[] = [
   { question: "Is my code stored?", answer: <>
-    Yes, as part of the report. A report shows the code of each file it is about, so we keep a copy
-    until the report is deleted. Only public repositories can be scanned. See{" "}
+    Yes. A report shows the code of each file it is about, and that copy goes when the report is
+    deleted. The server also keeps a download of the repository, so that the next scan is faster,
+    until it needs the space. Only public repositories can be scanned. See{" "}
     <Link to="/privacy">Privacy</Link>.
   </> },
   { question: "Can I scan a private repository?", answer:
@@ -35,7 +36,8 @@ const QUESTIONS: { question: string; answer: ReactNode }[] = [
   { question: "How long does a report stay?", answer:
     "We keep the 10 newest reports of a repository, and 200 in total. Older ones are deleted. Their links stay, and offer to scan the same commit again." },
   { question: "Somebody else scanned my repository. Can you delete the report?", answer: <>
-    Yes. <Link to="/contact">Write to us</Link> with the link of the report.
+    Yes, together with our download of the repository. <Link to="/contact">Write to us</Link> with the
+    link of the report.
   </> },
   { question: "How many scans can I start?", answer:
     "50 in 24 hours, and 3 at the same time. Scans run one after another, so you may have to wait for others." },

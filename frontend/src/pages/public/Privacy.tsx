@@ -11,6 +11,7 @@ export default function Privacy() {
       <h2>When you start a scan</h2>
       <ul>
         <li>The address of the repository, the report, and the code of the files in it. All of it was public already.</li>
+        <li>A download of the repository, which makes the next scan of it faster. The oldest downloads are deleted when the server needs the space, not when a report is deleted.</li>
         <li>A cookie with a random number, so that "My scans" can show your scans. It ends after 90 days.</li>
         <li>Your network address, to limit the number of scans per person. It is deleted with the next scan after 24 hours.</li>
       </ul>

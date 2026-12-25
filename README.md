@@ -9,8 +9,8 @@ that says what to fix first, with a link you can share.
 - **Complexity and known vulnerabilities in npm packages** for JavaScript and
   TypeScript. Java, C and C++ files are only listed and compared with each other.
 - **A permanent link per scan**, and a badge for your README.
-- **Fixed rules, no AI.** The same commit gives the same findings each time. The
-  repository's code is read and never run.
+- **Fixed rules, no AI.** The same code gives the same findings each time. Only the
+  list of known vulnerabilities changes. The repository's code is read and never run.
 
 ## How often it is wrong
 

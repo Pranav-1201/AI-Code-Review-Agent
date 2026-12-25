@@ -35,7 +35,7 @@ export default function FalseAlarms() {
         <li>A rule follows where a name comes from before it says anything about it.</li>
         <li>A function that a framework could call is not reported. We miss a few real ones, and prefer that.</li>
         <li>We publish the numbers from before the fixes. The later ones are better, and they are about code we had already studied.</li>
-        <li>A change that makes a number worse does not get into the project.</li>
+        <li>Each number has a floor. A test stops a change that takes it lower.</li>
       </ul>
       <p>The numbers are on <Link to="/method">How it works</Link>.</p>
     </Prose>

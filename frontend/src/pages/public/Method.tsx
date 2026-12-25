@@ -52,7 +52,7 @@ export default function Method() {
   return (
     <Prose
       title="How it works, and how often it is wrong"
-      lead="Repograde reads code with fixed rules. The same commit gives the same findings each time, and no AI model decides anything."
+      lead="Repograde reads code with fixed rules. The same code gives the same findings each time, and no AI model decides anything."
     >
       <h2>What it checks</h2>
       <dl className="space-y-4">
@@ -61,6 +61,7 @@ export default function Method() {
         ))}
       </dl>
       <p>It never runs the code of a repository. It reads the files of one commit, up to 2,000 of them.</p>
+      <p>Known vulnerabilities come from a public list that grows, so a later scan of the same commit can show more of them.</p>
 
       <h2>How often it is right</h2>
       <p>
@@ -105,7 +106,11 @@ export default function Method() {
           <p>The health score is from 0 to 100, over the files that are not tests:</p>
           <ul className="mt-3">
             <li>35% maintainability: the average score of the files.</li>
-            <li>25% security: the number of security problems.</li>
+            <li>
+              25% security: the kinds of security problem in each file. We look for them in Python
+              only, so a repository in another language gets all of this part, unchecked. Vulnerable
+              packages do not change the score.
+            </li>
             <li>
               20% documentation: the share of functions and classes with a docstring. We count this in
               Python only, so a repository in another language gets nothing for this part.
