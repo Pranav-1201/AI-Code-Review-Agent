@@ -54,6 +54,15 @@ cd frontend && npm run build
 `Visualizations` is currently 432.04 kB and `index` is 390.52 kB. A new chunk
 above ~250 kB deserves a look before it ships.
 
+### 4b. Browser tests
+
+```
+cd frontend && npm run test:e2e             # answers for the server itself
+cd frontend && npm run test:e2e:accounts    # the real API, a stand-in for GitHub
+```
+
+**Expected:** all pass. The second one needs the project's venv, and no secret.
+
 ### 5. Detector accuracy (after any change to a detector)
 
 ```

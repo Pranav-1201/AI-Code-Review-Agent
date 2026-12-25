@@ -8,8 +8,8 @@
 # ==========================================================
 
 {
-	# There is no access log. An error, such as an API that is down, logs the
-	# address it was for, and the one GitHub sends people to holds a code.
+	# There is no access log now. If one is added, it must not get the code in the
+	# address that GitHub sends people to.
 	log {
 		format filter {
 			request>uri query {

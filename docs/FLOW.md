@@ -17,16 +17,15 @@ it.
 `@app.post("/scan")` in `main.py` → `start_scan(payload, request)`
 
 Before this runs, four middlewares have already executed. Order matters and is
-deliberate: CORS is registered **after** auth and the size limit so it sits
-*outside* them, which is why a 401 or a 413 still comes back with CORS headers and the browser can show
-"unauthorized" instead of an opaque network error.
+deliberate: CORS is registered **after** the session guard and the size limit so it sits
+*outside* them, which is why a 401 or a 413 still comes back with CORS headers.
 
 ```
 request
   └─ SecurityHeaders             api_guard     (outermost, so every response has them)
       └─ CORSMiddleware
           └─ BodySizeLimit       api_guard     64 KB, counted as it arrives, 413
-              └─ require_api_key main.py       OPTIONS is exempt by design
+              └─ SessionGuard    api_guard     403: a change from elsewhere. 401: a closed route
                   └─ route handler
 ```
 
@@ -34,9 +33,9 @@ request
 
 Inside `start_scan`, in this order — and the order is the point:
 
-1. `api_guard.check_rate_limit("scan", client_identity(request))` — **rate limit
+1. `api_guard.limit_rate("scan", request)` — **rate limit
    first**, so a flood of malformed URLs is shed as cheaply as valid ones.
-   Returns a retry-after → `429`.
+   Answers `429`.
 2. `api_guard.validate_repo_url(payload.repo_path)` — host allowlist, private-IP
    rejection, length cap, owner/repository path. Returns the canonical address,
    which keys the clone cache. Raises `RepoUrlError` → `422`.
@@ -46,6 +45,9 @@ Inside `start_scan`, in this order — and the order is the point:
    per client, waiting scans in total, new scans per client per day → `429` or
    `503` with `Retry-After`.
 4. `scan_queue.submit(...)` when it is new.
+
+The scan goes into the history of the session's owner. Without a session this request
+makes an anonymous one and sets its cookie. Looking at a page sets none.
 
 `submit` sends the job to Celery when a broker is configured, with a hard time
 limit. **Without one, a single background thread of this process runs the jobs
@@ -144,9 +146,7 @@ The AST visitors that matter:
 
 Two routes, and the frontend uses both:
 
-- `GET /scan/{id}/stream` — SSE progress. **EventSource cannot set headers**, so
-  this one route accepts `?api_key=` as a fallback. Scoped to this route only,
-  because query strings land in proxy logs and browser history. It closes after
+- `GET /scan/{id}/stream` — SSE progress. It closes after
   15 minutes without an error frame, and the page goes on by polling.
 - `GET /scan/{id}` — polling fallback when SSE is unavailable.
 
@@ -161,37 +161,41 @@ The page's own time limit starts when the scan does, not while it waits.
 ## Path 2 — the frontend calling the backend
 
 Every call funnels through one module. This is deliberate: pages used
-to hold raw `fetch("http://localhost:8000/...")` calls, which were invisible to
-the API-base and API-key handling.
+to hold raw `fetch("http://localhost:8000/...")` calls.
 
 ```
 frontend/src/lib/api.ts
-├─ API_BASE  = VITE_API_BASE ?? "http://localhost:8000"   ← BUILD-time inline
-├─ API_KEY   = VITE_API_KEY                               ← BUILD-time inline
-├─ apiHeaders(extra)  → adds X-API-Key when present
-└─ startScan / getScanStatus / getFileCode / listScans
+├─ API_BASE  = VITE_API_BASE ?? "/api"   ← the page's own origin, inlined at build time
+├─ change()  → every POST and DELETE, with the header the guard asks for
+└─ startScan / getScanStatus / getFileCode / listScans / startSignIn / signOut / ...
 ```
 
 **`VITE_*` values are inlined at build time, not read at runtime.** Changing one
 requires a rebuild, not a restart. This is the single most common source of
 "I changed the env var and nothing happened".
 
-### The origin trap that broke the app (fixed in `03dccba`)
+### One origin, also in development
 
 ```
-Vite dev server  :8080  ──►  backend  :8000
-                              └─ CORS allowlist: localhost:8080, :5173
-                                                 127.0.0.1:8080, :5173
+browser :8080 ──/api/*──► Vite's proxy ──► backend 127.0.0.1:8000
 ```
 
-If Vite is not on 8080, the browser's `Origin` falls outside that allowlist and
-**every preflight returns 400 `Disallowed CORS origin`** — while the uvicorn log
-shows only a bare `OPTIONS /scan 400`, because Starlette puts the reason in the
-response body where only the browser console sees it.
+The backend refuses a change from an address it does not know (`LOCAL_ORIGINS`), so
+the page must be on 8080. `strictPort: true` stops Vite from moving to 8081, and two
+tests hold the two files together.
 
-`strictPort: true` now prevents the drift. Two tests pin the Vite port to the
-backend allowlist, because they are in different languages with nothing else
-connecting them.
+### Signing in
+
+```
+AccountMenu ─► POST /auth/sign-in      stores state and verifier, sets the sign-in cookie
+            ─► github.com              asks the person
+            ─► GET /auth/callback      takes the sign-in once, checks the state, swaps the
+                                       code for a token, reads /user, drops the token
+            ─► 303 to the same page    with a new session cookie
+```
+
+`SessionProvider` asks `GET /auth/session` once per page load. The scans of the
+anonymous session go to the account.
 
 ---
 
@@ -211,9 +215,9 @@ exists as soon as `POST /scan` answers.
 
 - `/repo/<host>/<path>` asks `GET /repo/{path}` for the newest finished scan of
   the default branch, and goes to `/r/<id>`.
-- `/scans` asks `GET /scans?ids=` for the scans whose ids this browser kept
-  (`lib/my-scans.ts`). The server has no list per person.
+- `/scans` asks `GET /scans` for the scans of the session. No session is an empty
+  list, and one that has ended is a 401.
 - `/example/<name>` reads a file in `public/examples/` and asks the API nothing.
-- `GET /badge/{path}.svg` is public: an image in a README cannot send a key.
+- `GET /badge/{path}.svg` is public: an image in a README has no session.
 - A report that was deleted leaves its row, so its address offers to scan the
   same commit again.

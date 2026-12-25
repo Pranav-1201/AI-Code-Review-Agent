@@ -8,7 +8,7 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `8e63d526` · **Branch at handover:** `phase-4/accounts`, local only, not
 pushed.
 
-**2026-12-24 — Phase 4 (Accounts) is built on `phase-4/accounts`, and not finished.**
+**2026-12-24 — Phase 4 (Accounts) is built on `phase-4/accounts` and passes locally.**
 Decision D49 has the reasons. Sign-in with GitHub, sessions, own history, deletion of
 a scan and of the account, security events in the log, and no shared API key.
 
@@ -18,14 +18,16 @@ and 5 more against the real API (`npm run test:e2e:accounts`).
 
 Still to do, in this order:
 
-1. `DEPLOYMENT.md` still describes `API_KEY` and `/config.js`. Replace that with
-   `PUBLIC_ORIGIN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and a section "Sign-in
-   with GitHub" (callback `<origin>/api/auth/callback`). Its curl example for a scan
-   needs `Origin` and `X-Requested-With`. Then `ARCHITECTURE.md` and `FLOW.md`.
-2. Plant a fault in the `Origin` check and in the owner filter, and see tests fail.
-3. The Caddyfile, compose and CI changes have not run: there is no Docker here. The
-   first CI run is their first test.
-4. Review the whole phase, then ask Pranav before the push.
+1. Ask Pranav, then push and open a pull request. The images and the CI steps have
+   not run, because Docker is off here. The Caddyfile did run, with Caddy 2.11.9 in
+   front of the API: the cookies are `__Host-` and Secure, a change from elsewhere is
+   a 403, and no log has the code.
+2. Pranav makes the GitHub OAuth app (`DEPLOYMENT.md`, "Sign-in with GitHub") and adds
+   the variables to `.env` and `.env.example`, which an assistant may not open.
+3. A privacy page must be there before sign-in is open to other people (plan, W5).
+
+Eight faults were planted in copies of the code, among them the `Origin` check, the
+owner filter and the state check. The account tests caught each one.
 
 **2026-12-24 — Phase 6 (Design system) is merged** (pull request 8, `dc33953`). Decisions D47
 and D48 have the reasons. Pranav likes the colours and the type, and found the first

@@ -114,8 +114,10 @@ See `docs/FLOW.md` for the annotated call path with stage percentages.
 
 | Boundary | Control | Where |
 |---|---|---|
-| Anyone → API | `X-API-Key` when `API_KEY` is set, applied as **middleware** so new routes are protected by default | `main.py`, `api_guard.py` |
-| Browser → API | CORS allowlist, never `*`; `OPTIONS` exempt from auth | `main.py` |
+| Anyone → API | Session cookie. A route that is not listed as open needs a signed-in person, and a change needs the site's own `Origin` and a header. A **middleware**, so new routes are protected by default | `api_guard.SessionGuard` |
+| GitHub → account | One-time state, PKCE, no scope; the token is used once and dropped | `github_oauth.py`, `routes/accounts.py` |
+| Person → person | A history shows and deletes only what its owner has. A report is open to whoever has its link | `scan_manager.py`, `services/accounts.py` |
+| Other pages → API | CORS allowlist for reading, never `*`, never with the cookie | `main.py` |
 | User URL → `git clone` | Host allowlist, private-IP rejection, 512-char cap | `api_guard.validate_repo_url` |
 | Clone → disk | Per-repo size cap watched during clone, fetch and checkout; total cache ceiling, LRU eviction | `disk_guard.py` |
 | Commit → report | A chosen commit must be on a branch or tag of the repository itself | `main._checkout_commit` |
