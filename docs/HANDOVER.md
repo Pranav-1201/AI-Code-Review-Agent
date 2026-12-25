@@ -12,8 +12,7 @@ pushed.
 Decision D49 has the reasons. Sign-in with GitHub, sessions, own history, deletion of
 a scan and of the account, security events in the log, and no shared API key.
 
-Measured: pytest 785 passed / 8 skipped (one test was corrected after that run and
-passes with its file), vitest 244 passed, lint and `tsc -b` 0, Playwright 54 passed,
+Measured 2026-12-25: pytest 786 passed / 8 skipped, vitest 244 passed, lint and `tsc -b` 0, Playwright 54 passed,
 and 5 more against the real API (`npm run test:e2e:accounts`).
 
 Still to do, in this order:
@@ -24,6 +23,7 @@ Still to do, in this order:
    a 403, and no log has the code.
 2. Pranav makes the GitHub OAuth app (`DEPLOYMENT.md`, "Sign-in with GitHub") and adds
    the variables to `.env` and `.env.example`, which an assistant may not open.
+   `start.bat` does not read `.env`.
 3. A privacy page must be there before sign-in is open to other people (plan, W5).
 
 Eight faults were planted in copies of the code, among them the `Origin` check, the

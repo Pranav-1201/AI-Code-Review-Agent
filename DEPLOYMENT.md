@@ -49,7 +49,7 @@ same-origin request has no CORS preflight to fail, which is why
 - **Ports 80 and 443 both open.** 80 is required even though only 443 serves
   traffic: Let's Encrypt's HTTP-01 challenge uses it.
 - A **DNS A record** pointing at the host, if you want TLS. Without one the
-  stack still runs, on plain HTTP.
+  stack still runs, on plain HTTP, and scans need `PUBLIC_ORIGIN=http://<address>`.
 
 ### First deploy
 
@@ -63,7 +63,8 @@ Edit `.env` and set at minimum:
 
 | Variable | Why |
 |---|---|
-| `SITE_ADDRESS` | Your hostname, e.g. `scan.example.com`. Unset means plain HTTP on `:80`. The site accepts changes only from this address. Set `PUBLIC_ORIGIN` too when people open another one, or when this names two hosts. |
+| `SITE_ADDRESS` | Your hostname, e.g. `scan.example.com`. A name only, without `https://`. Unset means plain HTTP on `:80`. |
+| `PUBLIC_ORIGIN` | Leave it out when `SITE_ADDRESS` is one hostname. Otherwise the address in the browser, such as `http://203.0.113.7`: without it only this machine can start a scan. |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | From [Sign-in with GitHub](#sign-in-with-github). Without them the site works and has no sign-in. |
 | `BACKUP_HOST_DIR` | Where snapshots land on the host, e.g. `/var/lib/acra-backups`. |
 
@@ -88,7 +89,16 @@ address, so make one app for the server and another for your own computer.
    | Server | `https://<host>/api/auth/callback` |
    | Your computer, with `start.bat` | `http://localhost:8080/api/auth/callback` |
 
-3. Generate a client secret. Put the ID and the secret in `.env`, and nowhere else.
+3. Generate a client secret. On a server, put the ID and the secret in `.env`, and
+   nowhere else. `start.bat` does not read `.env`, so on your computer set both in the
+   Command Prompt that starts it:
+
+   ```bat
+   set GITHUB_CLIENT_ID=<the ID>
+   set GITHUB_CLIENT_SECRET=<the secret>
+   start.bat
+   ```
+
 4. Start the stack again. `GET /api/health` then says `"sign_in": "on"`.
 
 The app asks for no scope, so GitHub tells people that it reads public data only.
