@@ -12,7 +12,7 @@ locally.** Decision D50 has the reasons. The product is called Repograde. New pa
 how it works, questions, about, contact, privacy, terms, and one article. They are HTML
 before JavaScript runs.
 
-Measured: pytest 786 passed / 8 skipped on the locked versions, vitest 246 passed, lint and `tsc -b` 0, Playwright 63 passed,
+Measured: pytest 786 passed / 8 skipped on the locked versions, vitest 246 passed, lint and `tsc -b` 0, Playwright 66 passed,
 and 5 more against the real API. The routing was checked behind Caddy 2.11.9.
 
 Still to do:
