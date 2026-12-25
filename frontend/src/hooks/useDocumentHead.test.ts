@@ -26,12 +26,12 @@ describe("useDocumentHead", () => {
 
   it("writes the title and description", () => {
     renderHook(() =>
-      useDocumentHead({ title: "Security Report · AI Code Review", description: "Findings." }),
+      useDocumentHead({ title: "Security Report · Repograde", description: "Findings." }),
     );
 
-    expect(document.title).toBe("Security Report · AI Code Review");
+    expect(document.title).toBe("Security Report · Repograde");
     expect(content('meta[name="description"]')).toBe("Findings.");
-    expect(content('meta[property="og:title"]')).toBe("Security Report · AI Code Review");
+    expect(content('meta[property="og:title"]')).toBe("Security Report · Repograde");
     expect(content('meta[property="og:description"]')).toBe("Findings.");
   });
 

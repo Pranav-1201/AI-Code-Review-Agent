@@ -382,17 +382,25 @@ jobs:
           # reachable at /api/health if handle_path removed the prefix.
           grep -q '"status"' /tmp/health.json
 
-          echo "--- GET / (SPA shell) ---"
-          curl -fsS http://localhost/ | head -c 400
-          echo
+          # The public pages can be read without JavaScript.
+          while read -r path text; do
+            echo "--- GET $path has: $text ---"
+            curl -fsS -o /tmp/page.html "http://localhost$path"
+            grep -q "<h1[^>]*>$text" /tmp/page.html || { echo "FAIL: $path does not have its heading as HTML" >&2; exit 1; }
+          done <<'PAGES'
+          / Scan a public repository
+          /method How it works
+          /privacy Privacy
+          /notes/false-alarms The day all five
+          PAGES
 
-          # A real client-side route has no file on disk and must still return
-          # the shell, so a refresh or a shared link works.
+          # A route with data in it has no file on disk and must still return
+          # the empty page, so a refresh or a shared link works.
           for path in /scans /r/00000000-0000-4000-8000-000000000000 /repo/github.com/acme/widget /example/click; do
             echo "--- GET $path (client-side route) ---"
             code=$(curl -s -o /tmp/route.html -w '%{http_code}' "http://localhost$path")
             test "$code" = "200" || { echo "FAIL: $path should serve the SPA shell, got $code" >&2; exit 1; }
-            grep -q 'id="root"' /tmp/route.html || { echo "FAIL: $path did not serve the SPA shell" >&2; exit 1; }
+            grep -q '<div id="root"></div>' /tmp/route.html || { echo "FAIL: $path did not serve the SPA shell" >&2; exit 1; }
           done
 
           echo "--- GET /examples/click.json (stored example report) ---"

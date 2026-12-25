@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 
 import { AccountMenu } from "@/components/AccountMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -35,6 +35,15 @@ export function Layout({ children }: { children: ReactNode }) {
       <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-10 focus:outline-none sm:px-6 sm:py-14">
         {children}
       </main>
+      <footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground print:hidden sm:px-6">
+        <nav aria-label="About this site" className="mx-auto max-w-4xl">
+          <ul className="flex flex-wrap gap-x-6">
+            {ROUTES.filter((route) => route.inFooter).map((route) => (
+              <li key={route.path}><Link to={route.path} className="flex min-h-10 items-center hover:text-foreground">{route.title}</Link></li>
+            ))}
+          </ul>
+        </nav>
+      </footer>
     </div>
   );
 }

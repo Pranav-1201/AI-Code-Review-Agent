@@ -46,6 +46,10 @@ ENV VITE_API_BASE=$VITE_API_BASE
 ARG VITE_SITE_URL=
 ENV VITE_SITE_URL=$VITE_SITE_URL
 
+# An address for the contact page. Without it the page names GitHub only.
+ARG VITE_CONTACT_EMAIL=
+ENV VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL
+
 # Google Search Console verification token. A DNS TXT record is the better
 # option once a domain exists, because it survives a rebuild; this is here for
 # the case where DNS is not available to whoever is verifying.

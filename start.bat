@@ -15,7 +15,7 @@ REM ==========================================================
 cd /d "%~dp0"
 
 echo.
-echo  ET Code Review Agent - starting local dev environment
+echo  Repograde - starting local dev environment
 echo  =====================================================
 echo.
 

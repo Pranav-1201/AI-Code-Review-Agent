@@ -72,7 +72,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await mockBackend(page);
     const sections = ["summary", "findings", "files", "dependencies", "structure"];
-    for (const path of ["/", "/scans", "/does-not-exist", "/r/e2e-scan-1?view=findings",
+    for (const path of ["/", "/method", "/faq", "/privacy", "/scans", "/does-not-exist", "/r/e2e-scan-1?view=findings",
       ...sections.map((view) => `/example/click?view=${view}`)]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

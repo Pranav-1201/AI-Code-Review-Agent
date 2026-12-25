@@ -21,7 +21,7 @@ describe("RouteHead", () => {
   it("titles the landing page with the product name alone", () => {
     renderAt("/");
 
-    // Not "Repository Scanner · AI Code Review". The home page is the one
+    // Not "Repository Scanner · Repograde". The home page is the one
     // search result where the product name is the whole point.
     expect(document.title).toBe(SITE_NAME);
   });
