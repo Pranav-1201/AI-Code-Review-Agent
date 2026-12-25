@@ -122,6 +122,18 @@ test("all text can be read on paper, printed from the dark theme too", async ({ 
   expect(await bars.evaluateAll((all) => all.map((bar) => getComputedStyle(bar).printColorAdjust))).toEqual(Array(4).fill("exact"));
 });
 
+test("a report can be printed from the moment it is on the screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector("article h1")) return;
+      observer.disconnect();
+      window.dispatchEvent(new Event("beforeprint"));
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/example/click");
+  await expect(page.getByText("Critical", { exact: true }).first()).toBeVisible();
+});
+
 /** Counts the transitions of the page. */
 const countTransitions = () => {
   const counter = window as unknown as { transitions: number };
