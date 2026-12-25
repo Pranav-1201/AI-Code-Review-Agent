@@ -557,8 +557,11 @@ def _prune(db: sqlite3.Connection) -> None:
           AND scan_id NOT IN (SELECT scan_id FROM scan_states
                               ORDER BY created_at DESC, rowid DESC LIMIT ?)
         """, (MAX_SCAN_ROWS,))
-    # An unwanted scan that was interrupted never reached complete_scan.
-    db.execute("DELETE FROM scan_states WHERE unwanted AND status IN ('complete', 'error')")
+    # An unwanted scan that was interrupted never reached complete_scan, and one
+    # deleted while complete_scan ran has its report and its code already.
+    for row in db.execute("SELECT scan_id FROM scan_states "
+                          "WHERE unwanted AND status IN ('complete', 'error')").fetchall():
+        _erase(db, row["scan_id"])
     db.execute("DELETE FROM scan_owners WHERE scan_id NOT IN (SELECT scan_id FROM scan_states)")
 
 

@@ -91,6 +91,20 @@ class _Asked:
         self.server = server
 
 
+def test_a_scan_deleted_while_its_report_is_written_leaves_no_code(browser):
+    """The worker is another process. It can miss a deletion that lands between
+    its look at the scan and its first write."""
+    from backend.app.services import scan_manager
+    scan_id = scan_manager.create_scan("https://github.com/acme/late")
+    db = scan_manager._get_connection()
+    db.execute("UPDATE scan_states SET status = 'complete', unwanted = 1 WHERE scan_id = ?", (scan_id,))
+    db.execute("INSERT INTO scan_files (scan_id, file_path, code) VALUES (?, 'a.py', x'00')", (scan_id,))
+    scan_manager._prune(db)
+    db.commit()
+    for table in ("scan_states", "scan_files"):
+        assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE scan_id = ?", (scan_id,)).fetchone()[0] == 0
+
+
 def _later(client, monkeypatch, name, seconds):
     """Move the clock, and keep the cookie: a real browser would drop it, and
     then the server would not be the one that refuses it."""
