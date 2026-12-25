@@ -159,7 +159,9 @@ def _get_connection() -> sqlite3.Connection:
         # Migrations: add what an older database lacks. A duplicate-column
         # error means it is there already. Additive and idempotent.
         for column in ("created_at TEXT", "summary TEXT", "depth TEXT",
-                       "commit_sha TEXT", "updated_at REAL", "scanned_sha TEXT"):
+                       "commit_sha TEXT", "updated_at REAL", "scanned_sha TEXT",
+                       # Everybody who asked for it has gone: delete it when it ends.
+                       "unwanted INTEGER NOT NULL DEFAULT 0"):
             with contextlib.suppress(sqlite3.OperationalError):
                 _conn.execute(f"ALTER TABLE scan_states ADD COLUMN {column}")
 
@@ -181,6 +183,44 @@ def _get_connection() -> sqlite3.Connection:
             )
         """)
 
+        # Whose history a scan is in. A table and not a column, because two
+        # people who ask for the same scan at once share it.
+        # owner is "user:<GitHub id>" or "anon:<random>".
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS scan_owners (
+                owner   TEXT NOT NULL,
+                scan_id TEXT NOT NULL,
+                PRIMARY KEY (owner, scan_id)
+            ) WITHOUT ROWID
+        """)
+        _conn.execute("CREATE INDEX IF NOT EXISTS scan_owners_by_scan ON scan_owners (scan_id)")
+
+        # accounts.py reads and writes the next three.
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                github_id  INTEGER PRIMARY KEY,
+                login      TEXT NOT NULL,
+                created_at REAL NOT NULL
+            )
+        """)
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                owner      TEXT NOT NULL,
+                expires_at REAL NOT NULL
+            )
+        """)
+        _conn.execute("""
+            CREATE TABLE IF NOT EXISTS sign_ins (
+                browser_hash TEXT PRIMARY KEY,
+                state        TEXT NOT NULL,
+                verifier     TEXT NOT NULL,
+                origin       TEXT NOT NULL,
+                return_to    TEXT NOT NULL,
+                expires_at   REAL NOT NULL
+            )
+        """)
+
         # Hosts ignore case in a repository's address.
         _conn.execute("""
             CREATE INDEX IF NOT EXISTS scan_states_by_repo
@@ -198,8 +238,12 @@ def _get_connection() -> sqlite3.Connection:
 
 @_locked
 def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
-               daily_limit: int, max_active: int, max_queued: int) -> tuple:
+               daily_limit: int, max_active: int, max_queued: int,
+               owner: Optional[str] = None) -> tuple:
     """Record a new scan, or join the same one if it has not finished.
+
+    `client` is an address and carries the limits. `owner` gets the scan in its
+    history. A new owner costs nothing to make, so it must not carry a limit.
 
     Returns (scan_id, created). Joining costs nothing from the daily limit.
     Raises TooManyActive, DailyLimitReached or QueueFull. A daily_limit of 0 means none.
@@ -228,6 +272,7 @@ def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
             (repo_url, depth, commit),
         ).fetchone()
         if same:
+            _give(db, same["scan_id"], owner)
             return same["scan_id"], False
 
         active = db.execute(
@@ -255,10 +300,18 @@ def admit_scan(repo_url: str, depth: str, commit: Optional[str], client: str,
         scan_id = create_scan(repo_url, depth, commit)
         db.execute("INSERT INTO scan_requests (client, requested_at, scan_id) "
                    "VALUES (?, ?, ?)", (client, now, scan_id))
+        _give(db, scan_id, owner)
         return scan_id, True
     finally:
         # Ends the transaction on every path. A refusal keeps the cleanup.
         db.commit()
+
+
+def _give(db: sqlite3.Connection, scan_id: str, owner: Optional[str]) -> None:
+    if owner:
+        db.execute("INSERT OR IGNORE INTO scan_owners (owner, scan_id) VALUES (?, ?)",
+                   (owner, scan_id))
+        db.execute("UPDATE scan_states SET unwanted = 0 WHERE scan_id = ?", (scan_id,))
 
 
 @_locked
@@ -384,6 +437,12 @@ def complete_scan(scan_id: str, result):
 
     db = _get_connection()
 
+    row = db.execute("SELECT unwanted FROM scan_states WHERE scan_id = ?", (scan_id,)).fetchone()
+    if row is None or row["unwanted"]:
+        _erase(db, scan_id)
+        db.commit()
+        return
+
     result, code_by_path = _split_code(result)
     result = _with_changes(db, scan_id, result)
     summary_json = json.dumps(_summarise(result))
@@ -498,6 +557,12 @@ def _prune(db: sqlite3.Connection) -> None:
           AND scan_id NOT IN (SELECT scan_id FROM scan_states
                               ORDER BY created_at DESC, rowid DESC LIMIT ?)
         """, (MAX_SCAN_ROWS,))
+    # An unwanted scan that was interrupted never reached complete_scan, and one
+    # deleted while complete_scan ran has its report and its code already.
+    for row in db.execute("SELECT scan_id FROM scan_states "
+                          "WHERE unwanted AND status IN ('complete', 'error')").fetchall():
+        _erase(db, row["scan_id"])
+    db.execute("DELETE FROM scan_owners WHERE scan_id NOT IN (SELECT scan_id FROM scan_states)")
 
 
 @_locked
@@ -606,6 +671,68 @@ def list_scans(scan_ids: List[str]) -> List[Dict]:
         "expired": row["status"] == "complete" and bool(row["no_report"]),
         **(json.loads(row["summary"]) if row["summary"] else _summarise(None)),
     } for row in rows]
+
+
+@_locked
+def owned_scans(owner: str, limit: int) -> List[Dict]:
+    """The history of one owner, newest first."""
+    ids = [row["scan_id"] for row in _get_connection().execute(
+        """
+        SELECT scan_id FROM scan_owners JOIN scan_states USING (scan_id)
+        WHERE owner = ? ORDER BY created_at DESC, scan_states.rowid DESC LIMIT ?
+        """, (owner, limit))]
+    return list_scans(ids)
+
+
+class ScanNotFinished(RuntimeError):
+    """A scan cannot be deleted while it waits or runs."""
+
+
+@_locked
+def delete_scan(scan_id: str, owner: str) -> bool:
+    """Take a scan out of the owner's history. False if it is not there.
+
+    The report goes too, unless somebody else has it in theirs. Raises
+    ScanNotFinished: deleting an unfinished scan would free its place under the
+    limits while it still runs.
+    """
+    db = _get_connection()
+    row = db.execute(
+        "SELECT status FROM scan_owners JOIN scan_states USING (scan_id) "
+        "WHERE owner = ? AND scan_id = ?", (owner, scan_id)).fetchone()
+    if row is None:
+        return False
+    if row["status"] not in _TERMINAL_STATUSES:
+        raise ScanNotFinished(scan_id)
+    _disown(db, scan_id, owner)
+    db.commit()
+    db.executescript("PRAGMA incremental_vacuum")
+    return True
+
+
+def disown_all(db: sqlite3.Connection, owner: str) -> None:
+    """Empty a history. The caller holds the lock and commits."""
+    for row in db.execute(
+            "SELECT scan_id FROM scan_owners WHERE owner = ?", (owner,)).fetchall():
+        _disown(db, row["scan_id"], owner)
+
+
+def _disown(db: sqlite3.Connection, scan_id: str, owner: str) -> None:
+    db.execute("DELETE FROM scan_owners WHERE owner = ? AND scan_id = ?", (owner, scan_id))
+    if db.execute("SELECT 1 FROM scan_owners WHERE scan_id = ?", (scan_id,)).fetchone():
+        return
+    finished = db.execute(
+        "SELECT status IN ('complete', 'error') FROM scan_states WHERE scan_id = ?",
+        (scan_id,)).fetchone()
+    if finished and not finished[0]:
+        db.execute("UPDATE scan_states SET unwanted = 1 WHERE scan_id = ?", (scan_id,))
+    else:
+        _erase(db, scan_id)
+
+
+def _erase(db: sqlite3.Connection, scan_id: str) -> None:
+    for table in ("scan_files", "scan_owners", "scan_states"):
+        db.execute(f"DELETE FROM {table} WHERE scan_id = ?", (scan_id,))
 
 
 @_locked

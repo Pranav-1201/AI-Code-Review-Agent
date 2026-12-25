@@ -37,6 +37,15 @@ test("the links in the top bar are reachable at every width", async ({ page }) =
   await expect(page.getByRole("link", { name: "My scans" })).toHaveAttribute("aria-current", "page");
 });
 
+test("the top bar is one row, with and without an account", async ({ page }) => {
+  for (const login of [null, "a-name-of-thirty-nine-characters-long-ab"]) {
+    await page.route("**/api/auth/session", (route) => route.fulfill({ json: { sign_in: true, user: login && { login } } }));
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: login ? `Account: ${login}` : "Sign in" })).toBeVisible();
+    expect((await page.locator("header").boundingBox())!.height).toBeLessThan(65);
+  }
+});
+
 test("the keyboard can skip the top bar", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Tab");

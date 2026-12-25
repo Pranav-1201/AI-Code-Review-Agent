@@ -49,7 +49,7 @@ same-origin request has no CORS preflight to fail, which is why
 - **Ports 80 and 443 both open.** 80 is required even though only 443 serves
   traffic: Let's Encrypt's HTTP-01 challenge uses it.
 - A **DNS A record** pointing at the host, if you want TLS. Without one the
-  stack still runs, on plain HTTP.
+  stack still runs, on plain HTTP, and scans need `PUBLIC_ORIGIN=http://<address>`.
 
 ### First deploy
 
@@ -63,8 +63,9 @@ Edit `.env` and set at minimum:
 
 | Variable | Why |
 |---|---|
-| `API_KEY` | **Not optional here.** `/scan` runs `git clone` on request. Leaving it unset publishes that to anyone who finds the host. It reaches the API and, through `/config.js`, the browser — nothing is rebuilt. |
-| `SITE_ADDRESS` | Your hostname, e.g. `scan.example.com`. Unset means plain HTTP on `:80`. |
+| `SITE_ADDRESS` | Your hostname, e.g. `scan.example.com`. A name only, without `https://`. Unset means plain HTTP on `:80`. |
+| `PUBLIC_ORIGIN` | Leave it out when `SITE_ADDRESS` is one hostname. Otherwise the address in the browser, such as `http://203.0.113.7`: without it only this machine can start a scan. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | From [Sign-in with GitHub](#sign-in-with-github). Without them the site works and has no sign-in. |
 | `BACKUP_HOST_DIR` | Where snapshots land on the host, e.g. `/var/lib/acra-backups`. |
 
 Then bring it up:
@@ -75,6 +76,40 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 Caddy obtains a certificate on first boot. Nothing else is needed for TLS.
 
+### Sign-in with GitHub
+
+A person has to do this once, in a browser. An OAuth app takes one callback
+address, so make one app for the server and another for your own computer.
+
+1. On GitHub: **Settings**, **Developer settings**, **OAuth Apps**, **New OAuth app**.
+2. Homepage: the address of the site. Callback:
+
+   | Where | Authorization callback URL |
+   |---|---|
+   | Server | `https://<host>/api/auth/callback` |
+   | Your computer, with `start.bat` | `http://localhost:8080/api/auth/callback` |
+
+3. Generate a client secret. On a server, put the ID and the secret in `.env`, and
+   nowhere else. `start.bat` does not read `.env`, so on your computer set both in the
+   Command Prompt that starts it:
+
+   ```bat
+   set GITHUB_CLIENT_ID=<the ID>
+   set GITHUB_CLIENT_SECRET=<the secret>
+   start.bat
+   ```
+
+4. Start the stack again. `GET /api/health` then says `"sign_in": "on"`.
+
+The app asks for no scope, so GitHub tells people that it reads public data only.
+The site stores the GitHub number, the name and the time of the first sign-in. It
+does not store GitHub's token. Publish a privacy page before you open sign-in to
+other people.
+
+Security events are in the API's log under `etproject.security`: sign-ins, failed
+ones, sign-outs, deleted accounts, refused requests and limits that were reached.
+They have the client's address and the GitHub number, and never a token.
+
 ### Verification checklist
 
 Confirm each of these yourself. None of them is asserted by this repository.
@@ -82,12 +117,9 @@ Confirm each of these yourself. None of them is asserted by this repository.
 - [ ] `docker compose -f docker-compose.yml -f docker-compose.prod.yml ps`
       shows `api` **healthy**, and `web`, `worker`, `redis`, `backup` running.
 - [ ] `curl -fsS https://<host>/api/health` returns JSON containing
-      `"auth": "enabled"`. **If it says `disabled`, stop** — `API_KEY` did not
-      reach the container, and the deployment is open. `enabled` means a key
-      is *required*, not that it is secret — the UI gets it from `/config.js`
-      (DECISIONS.md D36).
-- [ ] `curl -fsS https://<host>/config.js` contains your key, and a scan
-      started from the UI does not fail with "Unauthorized".
+      `"sign_in": "on"`, if you set up sign-in.
+- [ ] Sign in, start a scan, and find it in "My scans". "This request did not come
+      from the site" means that `PUBLIC_ORIGIN` is not the address in the browser.
 - [ ] The app loads at `https://<host>/`.
 - [ ] The address of a report, `https://<host>/r/<id>`, survives a browser
       refresh (proves Caddy serves the app for it).
@@ -114,6 +146,9 @@ rolling back only one would leave a bundle talking to an API it disagrees with.
 
 Available tags are listed under the repository's Packages on GitHub.
 
+An image from before accounts (D49) knows no session. It is open to everybody
+unless `API_KEY` is set, so set one before you go back that far.
+
 ### Restore the scan store
 
 Stop the stack first. `scripts/restore-sqlite.sh` refuses a snapshot that
@@ -126,6 +161,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml down
 ./scripts/restore-sqlite.sh /var/lib/acra-backups/scan-20260819T000000Z.db
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
+
+A snapshot brings back the accounts and reports that people have deleted since it
+was made. Delete them again: the log has an `account_deleted` line for each.
 
 ### What CI proves, and what it does not
 
@@ -264,7 +302,6 @@ Set these in `.env`:
 
 | Variable | Value |
 |---|---|
-| `API_KEY` | the output of `openssl rand -hex 32` |
 | `SITE_ADDRESS` | `<name>.duckdns.org` |
 | `BACKUP_HOST_DIR` | `/var/lib/acra-backups` |
 | `IMAGE_TAG` | a published multi-arch sha. Pin one rather than using `latest`, so the running version is always known and a rollback is a one-line change. |
@@ -282,8 +319,8 @@ docker manifest inspect ghcr.io/pranav-1201/ai-code-review-agent:<sha> | grep ar
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-Then work through the verification checklist in the section above — including
-the `/config.js` item — against `https://<name>.duckdns.org`.
+Then work through the verification checklist in the section above against
+`https://<name>.duckdns.org`.
 
 ### 7. Optional: canonical URLs
 
@@ -301,7 +338,7 @@ IMAGE_TAG=<older-sha> docker compose -f docker-compose.yml -f docker-compose.pro
 curl -fsS https://<name>.duckdns.org/api/health
 ```
 
-The health check must return 200 with `"auth":"enabled"`. Then return to the
+The health check must return 200. Then return to the
 newer sha the same way. An amd64-only sha fails to pull here with
 `no matching manifest for linux/arm64` — that is the expected error, not a
 broken deploy.
@@ -333,7 +370,7 @@ and copy the backup directory off the host from time to time.
 4. **API is serving**
    - `curl http://localhost:8000/` → `{"message":"AI Code Review Agent Running"}`.
 5. **Enqueue a scan → worker picks it up out-of-process**
-   - `curl -X POST http://localhost:8000/scan -H "Content-Type: application/json" -d '{"repo_path":"https://github.com/pallets/flask.git"}'`
+   - `curl -X POST http://localhost:8000/scan -H "Content-Type: application/json" -H "Origin: http://localhost:8080" -H "X-Requested-With: curl" -d '{"repo_path":"https://github.com/pallets/flask.git"}'`
      → returns `{"scan_id":"<uuid>"}` **immediately** (does not block for the scan).
    - `docker compose logs worker` then shows `Task scan.run[...] received` and,
      when finished, `Task scan.run[...] succeeded`.
@@ -351,8 +388,9 @@ and copy the backup directory off the host from time to time.
 | `CELERY_RESULT_BACKEND` | ✅ | ✅ | Optional; scan results persist in SQLite, not here. Compose: `redis://redis:6379/1`. |
 | `DATA_DIR` | ✅ | ✅ | Directory for the databases. The image sets `/data`. Unset outside a container ⇒ the per-user data directory (`%LOCALAPPDATA%\repograde`, or `~/.local/share/repograde`). Must be a real environment variable, not a line in `.env`. |
 | `SCAN_DB_PATH` | ✅ | ✅ | Overrides the scan store file alone. **Must be the same shared volume path in both** (`/data/scan_states.db`). |
-| `API_KEY` | ✅ | — | Shared secret required in `X-API-Key`. **Unset ⇒ the API is open.** Worker serves no HTTP, so it has none. The `web` container also receives it and serves it to the browser via `/config.js` (D36). |
-| `ALLOWED_ORIGINS` | ✅ | — | Comma-separated CORS origins. Default: localhost dev ports. Never `*`. |
+| `PUBLIC_ORIGIN` | ✅ | — | The address people open, such as `https://example.com`. A change must come from it, and with https the cookies are Secure. Compose sets it from `SITE_ADDRESS`. Unset ⇒ this machine only. A malformed value stops the start. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | ✅ | — | The GitHub app. Sign-in is off until both are set. |
+| `ALLOWED_ORIGINS` | ✅ | — | Comma-separated origins that may **read** the API from another page. Default: localhost dev ports. Never `*`, and never with the session cookie. |
 | `ALLOWED_GIT_HOSTS` | ✅ | — | Comma-separated cloneable hosts. Setting it **replaces** the defaults (github/gitlab/bitbucket). |
 | `RATE_LIMIT_PER_MINUTE` | ✅ | — | Per client, per route. Default 60. |
 | `SCANS_PER_DAY` | ✅ | — | New scans per client in 24 hours. Default 50, `0` = no limit. Kept in the scan store, shared by every replica. The client addresses behind it are deleted by the first scan or restart after a day. |
@@ -383,13 +421,13 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm \
 `POST /scan` runs `git clone` on a caller-supplied URL. That is expensive and
 abusable, so before the API is reachable publicly:
 
-1. **Set `API_KEY`** to a long random value. `GET /health` reports
-   `"auth": "enabled"` — check it, because an unset key fails open, not closed.
-2. **Set `ALLOWED_ORIGINS`** to the real frontend origin.
-3. **Nothing to rebuild for the key.** The web container serves `API_KEY` to
-   the browser at runtime through `/config.js` (DECISIONS.md D36), so the
-   published image works unchanged and rotating the key is a restart. Only a
-   split-origin deployment still needs `VITE_API_BASE` at build time.
+1. **Check the limits.** Scanning needs no account. What bounds it is the limits
+   per address (`RATE_LIMIT_PER_MINUTE`, `SCANS_PER_DAY`, `MAX_ACTIVE_SCANS`), the
+   queue, the git-host allowlist and the disk ceilings. A new cookie resets none of
+   them.
+2. **Serve it over https.** The session cookie is Secure only then.
+3. **Keep the page and the API on one origin.** The cookie and the check of where a
+   request comes from depend on it. A page on another origin cannot start a scan.
 4. **Keep the reverse proxy in front.** `X-Forwarded-For` is trusted for the
    first hop when identifying clients for rate limiting; that header is
    spoofable if the app is exposed directly.
@@ -442,7 +480,7 @@ run by hand on Windows:
 | `frontend` | `npm ci` → `npx tsc -b` → `npm run build` |
 
 No environment variables are set, on purpose: every optional integration is off
-by default, `API_KEY` unset exercises the open-API path, and `CELERY_BROKER_URL`
+by default, and `CELERY_BROKER_URL`
 unset makes Celery run eagerly in-process — so **CI needs no Redis service**.
 
 There is no `npm test` step yet. `package.json` wires vitest but the frontend has
@@ -495,13 +533,9 @@ GHCR rejects uppercase paths and this repository's owner has capitals.
   closed (which would turn a broker hiccup into a total outage). It logs one
   warning per outage and stops retrying for 30s, so a dead Redis does not add
   a connect timeout to every request. See DECISIONS.md D34.
-- **The API key is a single shared value, not per-user auth**, and the web
-  container serves it to every visitor through `/config.js` (D36). On a public
-  host it therefore filters only callers that never load the page; what bounds
-  abuse of `/scan` is the per-IP rate limit, the git-host allowlist, repository
-  URL validation and the disk ceilings. It does not identify or isolate
-  callers. A login + short-lived token flow is the real answer if this ever
-  serves more than its owner.
+- **A session cannot be extended, only replaced.** It ends 30 days after the sign-in,
+  90 days after the first scan of somebody without an account. The list of an
+  anonymous browser is then gone, and its report links still work.
 - **Disk ceilings bound the caches, not the whole host.** Phase E added LRU
   eviction across both caches (`MAX_CACHE_MB`) and a clone-size watchdog
   (`MAX_REPO_MB`); see "Operations (Phase E) → Disk ceilings" below for the

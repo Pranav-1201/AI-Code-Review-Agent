@@ -65,8 +65,10 @@ def test_feedback_is_checked(client, change):  # noqa: F811
 @pytest.mark.parametrize("method, path", [
     ("get", "/settings"), ("post", "/settings"), ("post", "/settings/reset")])
 def test_no_caller_can_change_the_server_for_the_others(client, method, path):  # noqa: F811
-    c, _ = client
-    assert getattr(c, method)(path).status_code == 404
+    c, main = client
+    assert path not in main.app.openapi()["paths"]
+    # An address that is not listed as open needs a signed-in person.
+    assert getattr(c, method)(path).status_code == 401
 
 
 def test_the_file_limit_is_the_operators(monkeypatch):

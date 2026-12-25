@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
+import { AccountMenu } from "@/components/AccountMenu";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ROUTES, SITE_NAME } from "@/lib/routes";
 
@@ -27,6 +28,7 @@ export function Layout({ children }: { children: ReactNode }) {
               ))}
             </ul>
           </nav>
+          <AccountMenu />
           <ThemeToggle />
         </div>
       </header>

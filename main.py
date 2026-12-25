@@ -6,7 +6,6 @@
 
 import sys
 import os
-import re
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -26,22 +25,27 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import api_guard
 from backend.app import disk_guard
+from backend.app import github_oauth
 from backend.app import observability
 from backend.app import scan_deadline
 from backend.app.git_client import run_git
+from backend.app.routes import accounts as account_routes
 from backend.app.scan_errors import ScanError, classify
 
+from backend.app.services import accounts
 from backend.app.services.scan_manager import (
     DailyLimitReached,
     QueueFull,
+    ScanNotFinished,
     TooManyActive,
     admit_scan,
+    delete_scan,
     update_scan,
     complete_scan,
     get_file_code,
     get_scan,
     latest_scan,
-    list_scans,
+    owned_scans,
     recover_interrupted_scans,
 )
 
@@ -78,6 +82,7 @@ logger = observability.get_logger("etproject.api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    api_guard.site_origins()    # a malformed PUBLIC_ORIGIN stops the start
     # Zombie-scan recovery (Phase 6 / Chunk 5). In EAGER mode there is no
     # separate worker — the API process runs scans itself — so any scan left
     # non-terminal by a previous process died with it and the API reconciles it
@@ -108,60 +113,24 @@ app = FastAPI(
 # ----------------------------------------------------------
 #
 # ORDER MATTERS. Starlette runs the LAST-added middleware outermost, so CORS is
-# registered after auth and the size limit on purpose: a 401 or a 413 still
-# comes back with CORS headers, which is what lets the browser surface the
-# reason instead of an opaque network error. The security headers go on last,
-# so that every response has them.
+# registered after the session guard and the size limit on purpose: a 401 or a
+# 413 still has CORS headers. The security headers go on last, so that every
+# response has them.
 
-
-@app.middleware("http")
-async def require_api_key(request: Request, call_next):
-    """Reject unauthenticated calls when API_KEY is configured.
-
-    Applied as middleware rather than a per-route dependency so a newly added
-    route is protected by default — the failure mode of the dependency approach
-    is a route that silently ships without one.
-
-    CORS preflight (OPTIONS) is exempt: the browser sends it without custom
-    headers by design, so requiring X-API-Key on it would break every
-    cross-origin call before the real request was ever made.
-
-    The SSE progress route additionally accepts ?api_key= because EventSource
-    cannot send headers — see api_guard.is_stream_path for the tradeoff.
-    """
-    path = request.url.path
-    supplied = request.headers.get("X-API-Key")
-    if not supplied and api_guard.is_stream_path(path):
-        supplied = request.query_params.get("api_key")
-
-    if (request.method != "OPTIONS"
-            and not api_guard.is_public_path(path)
-            and not api_guard.api_key_ok(supplied)):
-        return JSONResponse(
-            status_code=401,
-            content={"detail": "Missing or invalid API key."},
-        )
-    return await call_next(request)
-
-
+app.add_middleware(api_guard.SessionGuard)
 app.add_middleware(api_guard.BodySizeLimit)
 
-# Unlike the auth check above, this reads ALLOWED_ORIGINS exactly ONCE, at
-# import: CORSMiddleware wants a fixed origin list at construction time. Changing
-# the variable therefore needs a process restart, and monkeypatching it inside a
-# test has no effect on the live middleware (test api_guard.allowed_origins
-# directly instead).
+# For reading only. The site is on the API's own origin, and a change from any
+# other one is refused by SessionGuard. The list is read once, at import.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=api_guard.allowed_origins(),
-    # No cookie/session auth exists — the API key travels in a header — so
-    # credentials are off. The previous "*" + allow_credentials=True pairing is
-    # rejected by browsers anyway.
+    # The session cookie never answers a page of another origin.
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-API-Key"],
+    allow_methods=["GET"],
 )
 app.add_middleware(api_guard.SecurityHeaders)
+app.include_router(account_routes.router)
 
 
 # ----------------------------------------------------------
@@ -422,8 +391,8 @@ def health():
     """Component-level liveness for load balancers, compose and uptime monitors.
 
     Reports what is actually true rather than a bare 200: `queue` distinguishes
-    a real broker from the in-process eager fallback, and `auth` makes an
-    accidentally-unauthenticated deployment visible instead of silent.
+    a real broker from the in-process eager fallback, and `sign_in` says
+    whether the GitHub app's variables reached this process.
     """
     database = "ok"
     try:
@@ -438,7 +407,7 @@ def health():
         "version": app.version,
         "database": database,
         "queue": "eager" if celery_app.conf.task_always_eager else "broker",
-        "auth": "enabled" if api_guard.auth_enabled() else "disabled",
+        "sign_in": "on" if github_oauth.configured() else "off",
         # "in-process" on a multi-replica deployment means the limit is being
         # applied N times over. That is invisible without this field.
         "rate_limit": api_guard.rate_limit_backend(),
@@ -448,17 +417,11 @@ def health():
 # Start Scan
 
 @app.post("/scan")
-def start_scan(payload: RepoRequest, request: Request):
+def start_scan(payload: RepoRequest, request: Request, response: Response):
 
     # Rate limit BEFORE validation so a flood of malformed URLs is shed just as
     # cheaply as a flood of valid ones.
-    retry_after = api_guard.check_rate_limit("scan", api_guard.client_identity(request))
-    if retry_after is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many scan requests. Try again shortly.",
-            headers={"Retry-After": str(retry_after)},
-        )
+    api_guard.limit_rate("scan", request)
 
     # A scan clones whatever it is given, so the URL is the trust boundary.
     try:
@@ -467,6 +430,8 @@ def start_scan(payload: RepoRequest, request: Request):
         raise HTTPException(status_code=422, detail=str(e))
 
     commit = payload.commit.lower() if payload.commit else None
+    session = request.state.session
+    owner = session.owner if session else accounts.new_anonymous_owner()
     try:
         scan_id, created = admit_scan(
             repo_url, payload.explanation_depth, commit,
@@ -474,10 +439,12 @@ def start_scan(payload: RepoRequest, request: Request):
             daily_limit=api_guard.scans_per_day(),
             max_active=api_guard.max_active_scans(),
             max_queued=api_guard.max_queued_scans(),
+            owner=owner,
         )
         if created:
             scan_queue.submit(scan_id, repo_url, payload.explanation_depth, commit)
     except DailyLimitReached as e:
+        api_guard.log_event("quota_denied", request, quota="day")
         raise HTTPException(
             status_code=429,
             detail=f"You have started {api_guard.scans_per_day()} scans in the "
@@ -485,6 +452,7 @@ def start_scan(payload: RepoRequest, request: Request):
             headers={"Retry-After": str(e.retry_after)},
         )
     except TooManyActive:
+        api_guard.log_event("quota_denied", request, quota="active")
         raise HTTPException(
             status_code=429,
             detail=f"You already have {api_guard.max_active_scans()} scans waiting or "
@@ -492,12 +460,18 @@ def start_scan(payload: RepoRequest, request: Request):
             headers={"Retry-After": "60"},
         )
     except (QueueFull, scan_queue.QueueUnavailable):
+        api_guard.log_event("quota_denied", request, quota="queue")
         raise HTTPException(
             status_code=503,
             detail="The server is busy. Try again in a few minutes.",
             headers={"Retry-After": "120"},
         )
 
+    # The first scan starts the history of somebody who has not signed in.
+    # Looking at a page sets no cookie.
+    if session is None:
+        api_guard.set_cookie(response, api_guard.SESSION_COOKIE,
+                             accounts.create_session(owner), accounts.ANONYMOUS_SECONDS)
     return {"scan_id": scan_id}
 
 
@@ -512,6 +486,19 @@ def scan_status(scan_id: str):
         raise HTTPException(status_code=404, detail="Scan not found.")
 
     return scan
+
+
+@app.delete("/scan/{scan_id}")
+def remove_scan(scan_id: str, request: Request):
+    """Only for somebody who has the scan in their history. A link is not enough."""
+    session = request.state.session
+    try:
+        if session is None or not delete_scan(scan_id, session.owner):
+            raise HTTPException(status_code=404, detail="This scan is not in your history.")
+    except ScanNotFinished:
+        raise HTTPException(
+            status_code=409, detail="This scan has not finished. Delete it when it has.")
+    return {"status": "deleted"}
 
 
 # One file's code. The report leaves it out, because it is most of the size and
@@ -541,7 +528,6 @@ def scan_file(scan_id: str, path: str = Query(min_length=1, max_length=4096)):
 # the same dict shape GET /scan/{id} returns, so the client handles both paths
 # identically.
 
-_SCAN_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _MAX_HISTORY = 100
 
 _SSE_POLL_INTERVAL = 0.5       # seconds between server-side store reads
@@ -626,17 +612,11 @@ async def scan_status_stream(scan_id: str, request: Request):
     )
 
 
-# Scan History (Fix K) — persisted list of past completed scans so the
-# frontend history survives a page reload instead of living only in memory.
-
 @app.get("/scans")
-def scan_history(ids: str = Query("", max_length=_MAX_HISTORY * 37)):
-    """The scans whose ids the caller holds, comma-separated."""
-    wanted = [part for part in ids.split(",") if part]
-    if len(wanted) > _MAX_HISTORY or not all(_SCAN_ID.fullmatch(part) for part in wanted):
-        raise HTTPException(
-            status_code=422, detail=f"ids must be at most {_MAX_HISTORY} scan ids.")
-    return {"scans": list_scans(wanted)}
+def scan_history(request: Request):
+    """The caller's own scans, newest first."""
+    session = request.state.session
+    return {"scans": owned_scans(session.owner, _MAX_HISTORY) if session else []}
 
 
 def _latest(repository: str) -> Optional[dict]:
@@ -675,14 +655,7 @@ def badge(repository: str):
 
 @app.post("/feedback")
 def submit_feedback(feedback: FeedbackRequest, request: Request):
-    retry_after = api_guard.check_rate_limit(
-        "feedback", api_guard.client_identity(request))
-    if retry_after is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many feedback submissions. Try again shortly.",
-            headers={"Retry-After": str(retry_after)},
-        )
+    api_guard.limit_rate("feedback", request)
 
     feedback_id = record_feedback(
         feedback.review_id, feedback.finding_key, feedback.vote

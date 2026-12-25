@@ -27,4 +27,5 @@ Only the latest commit on `main` gets fixes.
 A wrong or missing finding in a scan report is a bug, not a vulnerability.
 Please open a normal issue for those.
 
-Known limits of the shared API key are described in `DEPLOYMENT.md`.
+What a report link and an account give access to is described in
+`docs/ARCHITECTURE.md`, under "Trust boundaries".

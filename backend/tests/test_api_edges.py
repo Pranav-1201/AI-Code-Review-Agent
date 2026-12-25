@@ -64,9 +64,8 @@ def test_every_response_has_the_security_headers(client, path, status):
     assert response.headers["Cache-Control"] in ("no-store", "no-cache")
 
 
-def test_a_refused_request_has_them_too(client, monkeypatch):
-    monkeypatch.setenv("API_KEY", "k")
-    response = client.get("/scans")
+def test_a_refused_request_has_them_too(client):
+    response = client.delete("/account")
     assert response.status_code == 401
     assert response.headers["X-Content-Type-Options"] == "nosniff"
 

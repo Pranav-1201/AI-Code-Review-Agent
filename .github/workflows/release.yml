@@ -121,11 +121,6 @@ jobs:
           # the public address of the site. Unset renders as empty, which is the
           # correct state until a domain exists — canonical links, og:url and
           # sitemap.xml all omit themselves rather than pointing somewhere wrong.
-          #
-          # VITE_API_KEY is deliberately absent, and frontend/Dockerfile no
-          # longer accepts it: a published image is public, so a key baked in
-          # would be a published key. The browser gets the key at runtime from
-          # /config.js, rendered from the host's API_KEY (D36).
           platforms: linux/amd64,linux/arm64
           cache-from: |
             type=gha,scope=web-X64

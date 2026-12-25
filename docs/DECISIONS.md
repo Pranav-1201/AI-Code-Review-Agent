@@ -1367,3 +1367,26 @@ with a filter opens with its filters showing.
 
 **Accepted cost.** The line on the repository's host, and the labels of a finding,
 are one click further away than before.
+
+## D49 — Accounts are sessions in the scan store, and the shared key is gone
+
+**Date:** 2026-12-24 · **Decided by:** the plan (Phase 4, rows A1 to A8). The
+design is by Claude Opus 5.6 session `8e63d526`. **Reverses D36.**
+
+- **A scan has owners, not an owner.** Two people who ask for the same scan at once
+  share it, so deleting it removes the report only when nobody else has it.
+- **Holding an id gives no ownership.** Ids are in links that people share. The old
+  list of ids in the browser is therefore not taken over.
+- **Limits stay on the address.** A new cookie costs nothing.
+- **A session is a random token, stored as a hash.** There is no signing key. It ends
+  after 30 days, or 90 for somebody who has not signed in, and use does not extend it.
+- **GitHub gets no scope.** State works once, PKCE is on, the token is dropped after one
+  request. No new dependency.
+- **A route is closed until `api_guard.py` lists it as open.** A change needs the site's
+  own `Origin` and a header that another site cannot send.
+- **`/repo/<address>` still gives the newest report of a repository to anybody.** The
+  README badge needs it, only public repositories are scanned, and it never says who
+  asked for the scan.
+
+**Accepted cost.** The page and the API must have one origin. Vite forwards `/api`
+in development, as Caddy does in production.

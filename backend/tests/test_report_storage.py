@@ -62,13 +62,6 @@ def test_one_file_is_served_from_the_store(monkeypatch):
         assert client.get(f"/scan/{scan_id}/file").status_code == 422
 
 
-def test_a_file_needs_the_api_key_like_every_other_route(monkeypatch):
-    monkeypatch.setenv("API_KEY", "k")
-    with TestClient(main.app) as client:
-        assert client.get("/scan/x/file", params={"path": "a/stream"}).status_code == 401
-        assert client.get("/scan/x/file", params={"path": "a", "api_key": "k"}).status_code == 401
-
-
 def test_history_does_not_read_the_reports(monkeypatch):
     _fresh_db(monkeypatch)
     scan_id = _complete("https://github.com/acme/a", 73, 12, [3, 4])
