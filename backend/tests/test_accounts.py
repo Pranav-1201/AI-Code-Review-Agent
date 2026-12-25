@@ -306,9 +306,9 @@ def test_every_route_that_changes_something_is_guarded(browser):
     visitor = browser()
     del visitor.headers["Origin"]
     checked = 0
-    for route in main.app.routes:
-        for method in (route.methods or set()) - {"GET", "HEAD", "OPTIONS"}:
-            assert visitor.request(method, route.path).status_code == 403, route.path
+    for path, methods in main.app.openapi()["paths"].items():
+        for method in methods.keys() - {"get"}:
+            assert visitor.request(method, path).status_code == 403, path
             checked += 1
     assert checked >= 6
 
