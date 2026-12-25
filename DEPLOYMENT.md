@@ -201,8 +201,10 @@ links and `og:url` are all omitted on purpose rather than emitted with a
 placeholder origin — a crawler acts on whatever URLs it is given, so wrong ones
 are worse than absent ones.
 
-The list of client-side routes lives in **two** places: `frontend/src/lib/routes.ts`
-and the `@spa` matcher in the `Caddyfile`. Caddy cannot import TypeScript, so
+The build writes the public pages as HTML, so they can be read without JavaScript.
+
+The list of routes lives in **two** places: `frontend/src/lib/routes.ts` and the
+`@pages` and `@spa` matchers in the `Caddyfile`. Caddy cannot import TypeScript, so
 this duplication is deliberate; `frontend/src/lib/routes.test.ts` reads the real
 Caddyfile and fails if the two diverge. **Adding a page means editing both.**
 
@@ -324,7 +326,8 @@ Then work through the verification checklist in the section above against
 
 ### 7. Optional: canonical URLs
 
-Set the repository variable `SITE_URL` to `https://<name>.duckdns.org`
+Set the repository variable `CONTACT_EMAIL` if the contact page should have an
+address. Set the repository variable `SITE_URL` to `https://<name>.duckdns.org`
 (Settings, then Secrets and variables, then Actions, then Variables). The next
 published web image bakes it into `sitemap.xml`, canonical links and `og:url`.
 
@@ -368,7 +371,7 @@ and copy the backup directory off the host from time to time.
      - the task in the registered list: `. scan.run`
      - (if a scan was interrupted previously) `recovered N interrupted scan(s) from a previous run`
 4. **API is serving**
-   - `curl http://localhost:8000/` → `{"message":"AI Code Review Agent Running"}`.
+   - `curl http://localhost:8000/` → `{"message":"Repograde API"}`.
 5. **Enqueue a scan → worker picks it up out-of-process**
    - `curl -X POST http://localhost:8000/scan -H "Content-Type: application/json" -H "Origin: http://localhost:8080" -H "X-Requested-With: curl" -d '{"repo_path":"https://github.com/pallets/flask.git"}'`
      → returns `{"scan_id":"<uuid>"}` **immediately** (does not block for the scan).

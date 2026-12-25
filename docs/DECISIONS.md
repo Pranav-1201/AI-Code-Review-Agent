@@ -1390,3 +1390,29 @@ design is by Claude Opus 5.6 session `8e63d526`. **Reverses D36.**
 
 **Accepted cost.** The page and the API must have one origin. Vite forwards `/api`
 in development, as Caddy does in production.
+
+## D50 — The public pages are written by the build, and say what the tool cannot do
+
+**Date:** 2026-12-26 · **Decided by:** the plan (Phase 7). The choices below are by
+Claude Opus 5.6 session `8e63d526`.
+
+- **The build renders the public pages to HTML** with React's own renderer, in
+  `vite-plugin-seo.ts`. No new dependency, and no server that renders.
+- **The browser replaces that HTML and does not hydrate it.** The HTML cannot know the
+  saved theme, and one different attribute makes hydration fail. The code of the page
+  is loaded first, so the change cannot be seen.
+- **Routes with data get an empty page, `app.html`.** Otherwise a shared report would
+  show the home page for a moment.
+- **The method page has the numbers from before the fixes first.** A test holds it equal
+  to `docs/ACCURACY.md`.
+- **It says that security checks are for Python.** The home page listed six languages, and
+  a reader could take that for six languages with security checks.
+- **No analytics**, so there is nothing to ask consent for.
+- **The contact page has an email address only when the build gets one**
+  (`CONTACT_EMAIL`). The repository must not contain a private address.
+- **Logs end.** The privacy page says that old lines are overwritten, and Docker keeps
+  all of them unless it is told otherwise.
+
+**Known weakness.** Documentation is counted in Python only, so a JavaScript repository
+gets 0 for a part that is 20% of the score. The method page says it. Changing the score
+is a decision of its own.

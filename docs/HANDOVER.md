@@ -4,30 +4,33 @@
 short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
-**Last updated:** 2026-12-24 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-4/accounts`, local only, not
-pushed.
+**Last updated:** 2026-12-26 · **Updated by:** Claude Opus 5.6 session
+`8e63d526` · **Branch at handover:** `phase-7/public-face`, local only, not pushed.
 
-**2026-12-24 — Phase 4 (Accounts) is built on `phase-4/accounts` and passes locally.**
-Decision D49 has the reasons. Sign-in with GitHub, sessions, own history, deletion of
-a scan and of the account, security events in the log, and no shared API key.
+**2026-12-26 — Phase 7 (Public face) is built on `phase-7/public-face` and passes
+locally.** Decision D50 has the reasons. The product is called Repograde. New pages:
+how it works, questions, about, contact, privacy, terms, and one article. They are HTML
+before JavaScript runs.
 
-Measured 2026-12-25: pytest 786 passed / 8 skipped, vitest 244 passed, lint and `tsc -b` 0, Playwright 54 passed,
-and 5 more against the real API (`npm run test:e2e:accounts`).
+Measured: pytest 786 passed / 8 skipped on the locked versions, vitest 246 passed, lint and `tsc -b` 0, Playwright 63 passed,
+and 5 more against the real API. The routing was checked behind Caddy 2.11.9.
 
-Still to do, in this order:
+Still to do:
 
-1. Ask Pranav, then push and open a pull request. The images and the CI steps have
-   not run, because Docker is off here. The Caddyfile did run, with Caddy 2.11.9 in
-   front of the API: the cookies are `__Host-` and Secure, a change from elsewhere is
-   a 403, and no log has the code.
-2. Pranav makes the GitHub OAuth app (`DEPLOYMENT.md`, "Sign-in with GitHub") and adds
-   the variables to `.env` and `.env.example`, which an assistant may not open.
-   `start.bat` does not read `.env`.
-3. A privacy page must be there before sign-in is open to other people (plan, W5).
+1. Ask Pranav, then push and open a pull request.
+2. **Rename the repository to `repograde` on GitHub** (Pranav decided the name, and must
+   agree to the moment). The image names follow it: after the rename, change the two
+   defaults in `docker-compose.prod.yml`, `SOURCE_URL` in `frontend/src/lib/site.ts`,
+   and the addresses in `README.md` and `DEPLOYMENT.md`. Old links to the repository go
+   on working. Old image names do not.
+3. Pranav reads the privacy page and the terms. They describe what the code does and
+   are not legal advice.
+4. Then Phase 8, deploy. It needs the Oracle machine, a host name, and the GitHub OAuth
+   app (`DEPLOYMENT.md`, "Sign-in with GitHub").
 
-Eight faults were planted in copies of the code, among them the `Origin` check, the
-owner filter and the state check. The account tests caught each one.
+**2026-12-25 — Phase 4 (Accounts) is merged** (pull request 9, `e9a8402`). Decision D49.
+CI installs `requirements.lock`, and the local venv has an older FastAPI. Run the suite
+on the locked versions before a push: five tests passed here and failed there.
 
 **2026-12-24 — Phase 6 (Design system) is merged** (pull request 8, `dc33953`). Decisions D47
 and D48 have the reasons. Pranav likes the colours and the type, and found the first
@@ -48,7 +51,7 @@ Measured this session: pytest **756 passed / 8 skipped**, vitest **259 passed /
 21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 
-**Next:** finish Phase 4, then 7 and 8 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
+**Next:** finish Phase 7, then 8 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-24 — Phase 5 (Product reshape) is merged** (pull request 7, `09098a5`),
 with CI and Audit green on `main`. Decisions D44 to D46 have the reasons, path 3
