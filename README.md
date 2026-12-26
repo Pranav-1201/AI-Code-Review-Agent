@@ -31,7 +31,7 @@ What it cannot do:
 You need Python 3.11, Node 20 or newer, and Git.
 
 ```bash
-git clone https://github.com/Pranav-1201/AI-Code-Review-Agent.git repograde
+git clone https://github.com/Pranav-1201/repograde.git
 cd repograde
 
 python -m venv venv
