@@ -29,7 +29,7 @@ services:
     # known-good sha and `up -d` again. Building on the host instead would
     # make the sha tags decorative.
     build: !reset null
-    image: ${IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent}:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REPO:-ghcr.io/pranav-1201/repograde}:${IMAGE_TAG:-latest}
     restart: unless-stopped
     # NO published ports, deliberately. The base file publishes 8000:8000 for
     # local development. Keeping that here would put the API
@@ -55,7 +55,7 @@ services:
   worker:
     logging: *logging
     build: !reset null
-    image: ${IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent}:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REPO:-ghcr.io/pranav-1201/repograde}:${IMAGE_TAG:-latest}
     restart: unless-stopped
 
   redis:
@@ -64,7 +64,7 @@ services:
 
   web:
     logging: *logging
-    image: ${WEB_IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent-web}:${IMAGE_TAG:-latest}
+    image: ${WEB_IMAGE_REPO:-ghcr.io/pranav-1201/repograde-web}:${IMAGE_TAG:-latest}
     restart: unless-stopped
     # SITE_ADDRESS unset -> Caddy binds :80 and serves plain HTTP, so the
     # stack boots anywhere. Set it to a hostname and Caddy obtains a

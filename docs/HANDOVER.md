@@ -5,27 +5,24 @@ short as *"finish my project"*, this file is the whole brief. Read it, then
 `docs/CONSTRAINTS.md`, then start at the next unfinished phase below.
 
 **Last updated:** 2026-12-26 · **Updated by:** Claude Opus 5.6 session
-`8e63d526` · **Branch at handover:** `phase-7/public-face`, local only, not pushed.
+`8e63d526` · **Branch at handover:** `main`.
 
-**2026-12-26 — Phase 7 (Public face) is built on `phase-7/public-face` and passes
-locally.** Decision D50 has the reasons. The product is called Repograde. New pages:
+**2026-12-26 — Phase 7 (Public face) is merged** (pull request 10). Decision D50 has the reasons. The product is called Repograde. New pages:
 how it works, questions, about, contact, privacy, terms, and one article. They are HTML
 before JavaScript runs.
 
 Measured: pytest 786 passed / 8 skipped on the locked versions, vitest 246 passed, lint and `tsc -b` 0, Playwright 66 passed,
 and 5 more against the real API. The routing was checked behind Caddy 2.11.9.
 
+The repository is now `Pranav-1201/repograde`, and the images are
+`ghcr.io/pranav-1201/repograde` and `repograde-web`. GitHub sends old links to the new
+address. Images from before the rename stay under the old name.
+
 Still to do:
 
-1. Ask Pranav, then push and open a pull request.
-2. **Rename the repository to `repograde` on GitHub** (Pranav decided the name, and must
-   agree to the moment). The image names follow it: after the rename, change the two
-   defaults in `docker-compose.prod.yml`, `SOURCE_URL` in `frontend/src/lib/site.ts`,
-   and the addresses in `README.md` and `DEPLOYMENT.md`. Old links to the repository go
-   on working. Old image names do not.
-3. Pranav reads the privacy page and the terms. They describe what the code does and
+1. Pranav reads the privacy page and the terms. They describe what the code does and
    are not legal advice.
-4. Then Phase 8, deploy. It needs the Oracle machine, a host name, and the GitHub OAuth
+2. Then Phase 8, deploy. It needs the Oracle machine, a host name, and the GitHub OAuth
    app (`DEPLOYMENT.md`, "Sign-in with GitHub"). Before the launch:
    - Write down how the operator deletes somebody else's report, with its clone and its
      cached results. The questions page promises that, and `delete_scan` works only for
@@ -56,7 +53,7 @@ Measured this session: pytest **756 passed / 8 skipped**, vitest **259 passed /
 21 files**, lint 0, `tsc -b` exit 0, Playwright **51 passed**, both benchmark
 gates pass with no threshold lowered.
 
-**Next:** finish Phase 7, then 8 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
+**Next:** Phase 8 (phase order 1, 2, 3, 5, 6, 4, 7, 8).
 
 **2026-12-24 — Phase 5 (Product reshape) is merged** (pull request 7, `09098a5`),
 with CI and Audit green on `main`. Decisions D44 to D46 have the reasons, path 3

@@ -54,8 +54,8 @@ same-origin request has no CORS preflight to fail, which is why
 ### First deploy
 
 ```bash
-git clone https://github.com/Pranav-1201/AI-Code-Review-Agent.git
-cd AI-Code-Review-Agent
+git clone https://github.com/Pranav-1201/repograde.git
+cd repograde
 cp .env.example .env
 ```
 
@@ -148,6 +148,10 @@ Available tags are listed under the repository's Packages on GitHub.
 
 An image from before accounts (D49) knows no session. It is open to everybody
 unless `API_KEY` is set, so set one before you go back that far.
+
+Images from before the rename are under the old name. For one of those, also set
+`IMAGE_REPO=ghcr.io/pranav-1201/ai-code-review-agent` and
+`WEB_IMAGE_REPO=ghcr.io/pranav-1201/ai-code-review-agent-web`.
 
 ### Restore the scan store
 
@@ -294,8 +298,8 @@ other DuckDNS user.
 ### 5. Configure
 
 ```bash
-git clone https://github.com/Pranav-1201/AI-Code-Review-Agent.git
-cd AI-Code-Review-Agent
+git clone https://github.com/Pranav-1201/repograde.git
+cd repograde
 cp .env.example .env
 sudo mkdir -p /var/lib/acra-backups
 ```
@@ -312,7 +316,7 @@ Check that a sha carries arm64 before using it — `arm64` must appear among
 the architectures listed:
 
 ```bash
-docker manifest inspect ghcr.io/pranav-1201/ai-code-review-agent:<sha> | grep architecture
+docker manifest inspect ghcr.io/pranav-1201/repograde:<sha> | grep architecture
 ```
 
 ### 6. Start and verify
