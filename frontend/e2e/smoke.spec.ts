@@ -19,7 +19,7 @@ test("every page has one heading, fits the screen and logs no error", async ({ p
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
 
-  for (const path of ["/", "/scans", "/r/e2e-scan-1", "/example/click", "/example/nope", "/does-not-exist"]) {
+  for (const path of ["/", "/scans", "/method", "/faq", "/privacy", "/notes/false-alarms", "/r/e2e-scan-1", "/example/click", "/example/nope", "/does-not-exist"]) {
     await page.goto(path);
     await expect(page.getByTestId("route-fallback")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AI Code Review</title>
+    <title>Repograde</title>
     <meta name="description" content="Scan a public Git repository for security, code quality and dependency problems, and share the report." />
 
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -13,10 +13,9 @@
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-    <!-- These are the cold-start values. RouteHead overwrites og:title and
-         og:description per route once React mounts; crawlers that do not run
-         JavaScript read what is here. -->
-    <meta property="og:title" content="AI Code Review" />
+    <!-- vite-plugin-seo.ts writes the values of each public page here during
+         the build, and RouteHead does it in the browser. -->
+    <meta property="og:title" content="Repograde" />
     <meta property="og:description" content="Scan a public Git repository for security, code quality and dependency problems, and share the report." />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/og-image.png" />

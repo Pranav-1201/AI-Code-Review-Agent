@@ -72,7 +72,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await mockBackend(page);
     const sections = ["summary", "findings", "files", "dependencies", "structure"];
-    for (const path of ["/", "/scans", "/does-not-exist", "/r/e2e-scan-1?view=findings",
+    for (const path of ["/", "/method", "/faq", "/privacy", "/scans", "/does-not-exist", "/r/e2e-scan-1?view=findings",
       ...sections.map((view) => `/example/click?view=${view}`)]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -120,6 +120,18 @@ test("all text can be read on paper, printed from the dark theme too", async ({ 
   // A bar is nothing but its background.
   const bars = page.getByRole("progressbar").locator("> *");
   expect(await bars.evaluateAll((all) => all.map((bar) => getComputedStyle(bar).printColorAdjust))).toEqual(Array(4).fill("exact"));
+});
+
+test("a report can be printed from the moment it is on the screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector("article h1")) return;
+      observer.disconnect();
+      window.dispatchEvent(new Event("beforeprint"));
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/example/click");
+  await expect(page.getByText("Critical", { exact: true }).first()).toBeVisible();
 });
 
 /** Counts the transitions of the page. */

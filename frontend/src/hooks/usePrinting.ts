@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
 /**
@@ -8,7 +8,8 @@ import { flushSync } from "react-dom";
 export function usePrinting(): boolean {
   const [printing, setPrinting] = useState(false);
 
-  useEffect(() => {
+  // A layout effect, so that a report on the screen can always be printed.
+  useLayoutEffect(() => {
     const root = document.documentElement;
     let wasDark = false;
     const before = () => {

@@ -97,14 +97,23 @@
 	#
 	# `path` with multiple arguments is a logical OR. A match is exact unless it
 	# ends in "*": /scans is a route, /scans/anything is not.
-	@spa path / /r/* /repo/* /example/* /scans
+	@spa path /r/* /repo/* /example/* /scans
+
+	# Pages that the build has written as HTML, readable without JavaScript.
+	# "/" is not here: it is index.html, which file_server finds itself.
+	@pages path /method /faq /about /contact /privacy /terms /notes/false-alarms
+	handle @pages {
+		root * /srv
+		rewrite * {path}.html
+		file_server
+	}
 
 	# Known routes get the SPA shell, so a refresh on /scans still works.
-	# `rewrite`, not `try_files`: we already know the answer is index.html, and
+	# `rewrite`, not `try_files`: we already know the answer is app.html, and
 	# try_files is precisely the catch-all that made every unknown URL a 200.
 	handle @spa {
 		root * /srv
-		rewrite * /index.html
+		rewrite * /app.html
 		file_server
 	}
 
@@ -122,8 +131,7 @@
 	# `status {err.status_code}` is load-bearing and invisible: without it
 	# file_server serves 404.html with 200, which reproduces one layer down the
 	# exact bug this whole block exists to fix. 404.html is written by
-	# frontend/vite-plugin-seo.ts as a copy of index.html, so the page IS the
-	# SPA and React Router renders the existing NotFound component.
+	# frontend/vite-plugin-seo.ts, and the application starts in it.
 	handle_errors {
 		root * /srv
 		rewrite * /404.html

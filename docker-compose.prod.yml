@@ -13,8 +13,17 @@
 # the tag, which is the failure mode you want.
 # ==========================================================
 
+# The privacy page says that old log lines are overwritten. Docker keeps all of
+# them by default.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   api:
+    logging: *logging
     # Pull the published image instead of building. This is what turns
     # release.yml's sha tagging into an actual rollback: set IMAGE_TAG to a
     # known-good sha and `up -d` again. Building on the host instead would
@@ -23,8 +32,8 @@ services:
     image: ${IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent}:${IMAGE_TAG:-latest}
     restart: unless-stopped
     # NO published ports, deliberately. The base file publishes 8000:8000 for
-    # local development. Keeping that here would put the API — which defaults
-    # to unauthenticated — directly on the public internet beside the proxy,
+    # local development. Keeping that here would put the API
+    # directly on the public internet beside the proxy,
     # bypassing Caddy's TLS and its X-Forwarded-For normalisation, which is
     # what stops a caller forging its own rate-limit bucket. The API is
     # reachable only on the compose network.
@@ -44,14 +53,17 @@ services:
       start_period: 20s
 
   worker:
+    logging: *logging
     build: !reset null
     image: ${IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent}:${IMAGE_TAG:-latest}
     restart: unless-stopped
 
   redis:
+    logging: *logging
     restart: unless-stopped
 
   web:
+    logging: *logging
     image: ${WEB_IMAGE_REPO:-ghcr.io/pranav-1201/ai-code-review-agent-web}:${IMAGE_TAG:-latest}
     restart: unless-stopped
     # SITE_ADDRESS unset -> Caddy binds :80 and serves plain HTTP, so the
@@ -84,6 +96,7 @@ services:
         condition: service_healthy
 
   backup:
+    logging: *logging
     image: alpine:3.20
     restart: unless-stopped
     # sqlite installed at start rather than in a custom image: it is one small

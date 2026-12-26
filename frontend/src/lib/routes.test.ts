@@ -27,13 +27,13 @@ function readRepoFile(relativePath: string): string {
  * The matcher spans several lines joined by trailing backslashes, so the
  * continuations are folded before the paths are split out.
  */
-function spaPathsFromCaddyfile(caddyfile: string): string[] {
+function pathsFromCaddyfile(caddyfile: string, matcher: "spa" | "pages"): string[] {
   const unwrapped = caddyfile.replace(/\\\r?\n\s*/g, " ");
-  const match = unwrapped.match(/^\s*@spa\s+path\s+(.*)$/m);
+  const match = unwrapped.match(new RegExp(`^\\s*@${matcher}\\s+path\\s+(.*)$`, "m"));
 
   if (!match) {
     throw new Error(
-      "No `@spa path ...` matcher found in the Caddyfile. The SPA route list " +
+      `No \`@${matcher} path ...\` matcher found in the Caddyfile. The route list ` +
         "must live there so unknown paths can return a real 404.",
     );
   }
@@ -42,10 +42,10 @@ function spaPathsFromCaddyfile(caddyfile: string): string[] {
 }
 
 describe("Caddyfile / routes.ts agreement", () => {
-  it("serves the SPA for exactly the paths routes.ts declares", () => {
-    const caddyPaths = spaPathsFromCaddyfile(readRepoFile("Caddyfile"));
+  it("serves the empty page for the routes with data in them", () => {
+    const caddyPaths = pathsFromCaddyfile(readRepoFile("Caddyfile"), "spa");
     // "/r/:id" is "/r/*" to Caddy.
-    const appPaths = ROUTES.map((route) => route.path.replace(/:.*$/, "*"));
+    const appPaths = ROUTES.filter((route) => !route.indexable).map((route) => route.path.replace(/:.*$/, "*"));
 
     // Sorted so the failure output is a readable diff rather than an ordering
     // argument — the Caddyfile groups paths for line length, routes.ts orders
@@ -53,8 +53,15 @@ describe("Caddyfile / routes.ts agreement", () => {
     expect([...caddyPaths].sort()).toEqual([...appPaths].sort());
   });
 
+  it("serves the HTML of the build for the public pages", () => {
+    const appPaths = ROUTES.filter((route) => route.indexable && route.path !== "/").map((route) => route.path);
+
+    expect(pathsFromCaddyfile(readRepoFile("Caddyfile"), "pages").sort()).toEqual(appPaths.sort());
+  });
+
   it("lists each path exactly once in the Caddyfile", () => {
-    const caddyPaths = spaPathsFromCaddyfile(readRepoFile("Caddyfile"));
+    const caddyfile = readRepoFile("Caddyfile");
+    const caddyPaths = [...pathsFromCaddyfile(caddyfile, "spa"), ...pathsFromCaddyfile(caddyfile, "pages")];
 
     expect(caddyPaths).toHaveLength(new Set(caddyPaths).size);
   });

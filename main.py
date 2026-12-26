@@ -102,7 +102,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AI Repository Code Review Agent",
+    title="Repograde",
     description="Security, code quality and dependency analysis of public Git repositories",
     version="1.0",
     lifespan=lifespan,
@@ -383,7 +383,7 @@ def _run_scan_pipeline(scan_id: str, repo_url: str, explanation_depth: str,
 
 @app.get("/")
 def root():
-    return {"message": "AI Code Review Agent Running"}
+    return {"message": "Repograde API"}
 
 
 @app.get("/health")

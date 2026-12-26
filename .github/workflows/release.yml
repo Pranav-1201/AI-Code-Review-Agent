@@ -117,6 +117,7 @@ jobs:
           build-args: |
             VITE_API_BASE=/api
             VITE_SITE_URL=${{ vars.SITE_URL }}
+            VITE_CONTACT_EMAIL=${{ vars.CONTACT_EMAIL }}
           # VITE_SITE_URL comes from a repository VARIABLE, not a secret: it is
           # the public address of the site. Unset renders as empty, which is the
           # correct state until a domain exists — canonical links, og:url and

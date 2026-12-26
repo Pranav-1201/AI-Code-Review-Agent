@@ -25,7 +25,7 @@ export default function Home() {
         <div>
           <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Scan a public repository</h1>
           <p className="mt-4 text-lg text-muted-foreground">
-            Find out what to fix first, and share the report as a link.
+            Repograde tells you what to fix first, in one report that you can share as a link.
           </p>
         </div>
 
@@ -50,6 +50,7 @@ export default function Home() {
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <p className="text-sm text-muted-foreground">
             Reads {SUPPORTED_LANGUAGES.join(", ")}. Files in other languages are skipped.
+            Security checks are for Python. <Link to="/method" className="underline hover:text-foreground">What it checks</Link>
           </p>
           <Disclosure title="Scan a specific commit" className="border-b-0 text-sm">
             <div className="space-y-2">
